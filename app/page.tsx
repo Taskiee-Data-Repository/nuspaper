@@ -12,6 +12,7 @@ import { usageToday } from '@/lib/ai';
 import { clock, longDate, plural, when } from '@/lib/format';
 import { PAPERS, paperBySlug } from '@/lib/papers';
 import { listEditions } from '@/lib/print-server';
+import { FINISHED, todaysFive, type Edition5 } from '@/lib/edition';
 import { score } from '@/lib/prepare';
 import { requireOwner } from '@/lib/supabase';
 
@@ -30,6 +31,22 @@ function pickTop(all: StoryCard[]) {
   const top = [lead];
   for (const s of ranked) if (top.length < 6 && !top.includes(s) && top.filter((t) => t.category === s.category).length < 2) top.push(s);
   return top.filter(Boolean);
+}
+
+const DAY = ['M', 'T', 'W', 'T', 'F', 'S', 'S'], NAME = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const SAY = { done: 'finished', rest: 'rest day', missed: 'missed', open: 'today', ahead: 'to come', before: 'before you started' };
+/** Five stories a day. Finishing them all completes the paper and keeps the streak. */
+function Finish({ e }: { e: Edition5 }) {
+  const next = e.stories.find((s) => s.read < FINISHED);
+  return (
+    <section className={`finish${e.done ? ' done' : ''}`} aria-labelledby="finish">
+      <header>
+        <div><h2 id="finish">{e.done ? 'You finished today’s paper' : 'Finish the paper'}</h2><p>{e.done ? 'Five new stories arrive tomorrow morning.' : e.read ? `${e.read} of ${e.stories.length} read. ${plural(e.stories.length - e.read, 'story', 'stories')} to go.` : 'Five stories from different sections. Read them all to complete the day.'}</p></div>
+        <div className="week"><p>{e.streak ? <><b>{e.streak}</b> {e.streak === 1 ? 'day' : 'days in a row'}</> : 'Start a streak today'}</p><ol>{e.week.map((d, i) => <li key={d.day} className={d.state}><span className="sr">{NAME[i]}: {SAY[d.state]}</span><span aria-hidden="true">{DAY[i]}</span></li>)}</ol></div>
+      </header>
+      <ol className="five">{e.stories.map((s, i) => { const read = e.done || s.read >= FINISHED; return <li key={s.id} className={read ? 'read' : s === next ? 'next' : undefined}><Link href={`/story/${s.id}`}><span className="count">{read ? <Icon d="M5 12.500l4.500 4.500L19 7.500" size={18} /> : i + 1}</span><span className="section-name">{categoryBySlug(s.category ?? undefined)?.short ?? 'News'}</span><strong>{s.headline}</strong><small>{read ? 'Read' : s.read >= 8 ? `${s.read}% read` : `${Math.max(1, Math.round(s.words / 220))} min`}</small></Link></li>; })}</ol>
+    </section>
+  );
 }
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ paper?: string; from?: string; edition?: string; when?: string; category?: string; place?: string; page?: string }> }) {
@@ -55,6 +72,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   const used = usage.light.left <= 20;
   const top = front ? pickTop(stories) : [];
   const brief = front && stories.length ? await briefPoints(db, [...top, ...stories.filter((s) => !top.includes(s))].slice(0, 60)) : [];
+  const five = front ? await todaysFive(db, stories).catch((e) => { console.error('Today’s five could not be shown', e); return null; }) : null;
   const pts = new Map(brief.map((b) => [b.id, b.points]));
   const rest = stories.filter((s) => !top.includes(s));
   const sections = CATEGORIES.map((c) => { const list = rest.filter((s) => s.category === c.slug); const first = list.find((s) => s.image_url); return { c, list: (first ? [first, ...list.filter((s) => s !== first)] : list).slice(0, 4) }; }).filter((x) => x.list.length).sort((a, b) => b.list.length - a.list.length);
@@ -92,6 +110,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           </section>
         )}
         </div>
+        {five && <Finish e={five} />}
         {going.length > 0 && <section className="desk going"><h2>Continue reading</h2><div className="going-row">{going.map((s) => <Link key={s.id} href={`/story/${s.id}`}>{s.image_url && <Photo src={s.image_url} className="thumb" />}<span><strong>{s.headline}</strong><span className="bar thin"><i style={{ width: `${s.read}%` }} /></span><small>{s.read}% read</small></span></Link>)}</div></section>}
         {sections.filter((x) => x.list.length > 2).map(({ c, list }, n) => (
           <section key={c.slug} className={`desk ${list.length > 3 && list.every((s) => s.image_url) && n % 3 === 1 ? 'four' : list.length > 2 && list[0].image_url && n % 3 === 2 ? 'feature' : 'spread'}`}>

@@ -40,12 +40,11 @@ export default async function Story({ params, searchParams }: Props) {
   const { id } = await params;
   const { tab: t, a } = await searchParams;
   const start: Tab = t === 'newsly' || t === 'nuspaper' ? 'nuspaper' : 'original';
-  const { story, reports, lead, complete, row, needsWriting } = await loadStory(id);
+  const { story, reports, lead, marks, complete, row, needsWriting } = await loadStory(id);
   const db = await requireOwner();
   const [line, near] = await Promise.all([storyTimeline(db, { id, headline: story.headline }), relatedStories(db, { id, headline: story.headline, category: story.category })]);
   const timeline = line.length > 1 ? line : [];
   const related = near.filter((s) => !timeline.some((t) => t.id === s.id));
-  const quotes = ((story.notes ?? []) as { quote: string | null }[]).flatMap((n) => (n.quote ? [n.quote] : []));
   const cat = categoryBySlug(story.category);
   const shown = reports.find((r) => r.id === a) ?? lead;
   const photo = shown.image ?? reports.find((r) => r.image);
@@ -77,7 +76,7 @@ export default async function Story({ params, searchParams }: Props) {
             <OurVersion a={row.payload} storyId={id} />
           </>} />
       ) : original}
-      <Highlights storyId={id} quotes={quotes} />
+      <Highlights storyId={id} marks={marks} />
       <NextStory id={id} fallback={related[0] ? { id: related[0].id, headline: related[0].headline, image: related[0].image_url } : null} />
       {timeline.length > 0 && <section className="desk timeline"><h2>How this developed</h2><ol>{[...timeline, { id, headline: story.headline, last_changed: story.last_changed, publisher: '' }].sort((a, b) => (a.last_changed < b.last_changed ? 1 : -1)).map((s) => <li key={s.id} aria-current={s.id === id ? 'true' : undefined}><span className="quiet">{when(s.last_changed)}{s.publisher && `, ${s.publisher}`}</span>{s.id === id ? <strong>{s.headline}</strong> : <Link href={`/story/${s.id}`}>{s.headline}</Link>}</li>)}</ol></section>}
       <StoryAsk id={id} />

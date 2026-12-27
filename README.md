@@ -9,6 +9,8 @@ A private newspaper for one reader. Every story is a complete English article wi
 - **Upload PDF** in a newspaper's section turns your own e-paper into complete articles. The text is read on your device, Gemini only says which numbered blocks belong together, and photos go into a private Supabase storage bucket. Papers whose letters are scrambled, or whose pages are pictures, are read on your device too, which takes a few minutes and uses no Gemini. For picture papers the printed page is kept for a month, so you can check a figure.
 
 - **Notepad** opens beside any story (N on a keyboard). Pages save by themselves, can link to stories, and are never sent to an AI.
+- **Finish the paper** picks five stories a day from different sections. Reading all five completes the day and keeps the streak, with one rest day a week. A day runs from 4 am to 4 am.
+- **Highlights** come in four colours. Tap one to change its colour or remove it.
 - **On every device:** next story by swipe or keys, a listening queue, highlights inside articles, notes as Word or PDF, hidden topics, offline download and a morning notification. Wide screens show the list beside the article.
 - **Looks after itself:** Vercel calls `/api/cron/daily` once a day (see `vercel.json`) to notice a stopped schedule and to keep a weekly backup. Notification keys are worked out from `CRON_SECRET`, so changing it means switching notifications on again.
 
@@ -72,3 +74,13 @@ npm test
 | `lib/analysis.ts` | AI instructions and answers |
 | `lib/ai.ts` | Gemini, Groq backup and daily limits |
 | `lib/collect.ts` | The news collection run |
+
+## Signing in with Google (optional)
+
+The button appears by itself once Google is on in Supabase.
+
+1. In Google Cloud Console, create an OAuth client of type Web application. Under Authorised redirect URIs, add `https://YOUR_PROJECT_ID.supabase.co/auth/v1/callback`.
+2. In Supabase, open Authentication, then the Google provider. Switch it on and paste the client ID and secret there. Do not put them in this repository.
+3. In Supabase, under Authentication, URL Configuration, add `https://YOUR_APP_ADDRESS/auth/callback` to Redirect URLs.
+
+Use the Google account whose email is in `01_setup.sql`. Any other account is refused.

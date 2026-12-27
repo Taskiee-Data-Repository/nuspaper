@@ -20,7 +20,7 @@ export async function proxy(request: NextRequest) {
     },
   });
   const { data } = await db.auth.getClaims();
-  if (!data?.claims && request.nextUrl.pathname !== '/login') return NextResponse.redirect(new URL('/login', request.url));
+  if (!data?.claims && !['/login', '/auth/callback'].includes(request.nextUrl.pathname)) return NextResponse.redirect(new URL('/login', request.url));
   return response;
 }
 

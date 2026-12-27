@@ -250,6 +250,7 @@ export function StoryAsk({ id }: { id: string }) {
 }
 
 export function NoteTool({ storyId }: { storyId: string }) {
+  const area = useRef<HTMLTextAreaElement>(null);
   const [quote, setQuote] = useState('');
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState<Result | null>(null);
@@ -262,14 +263,15 @@ export function NoteTool({ storyId }: { storyId: string }) {
       const t = sel?.toString().trim() ?? '';
       if (t.length > 3 && el?.closest('.article')) { setQuote(t.slice(0, 2000)); setMsg(null); }
     };
-    document.addEventListener('selectionchange', read);
-    return () => document.removeEventListener('selectionchange', read);
+    const given = (e: Event) => { setQuote((e as CustomEvent<string>).detail); setMsg(null); const a = area.current; a?.scrollIntoView({ block: 'center' }); a?.focus({ preventScroll: true }); };
+    document.addEventListener('selectionchange', read); addEventListener('nuspaper-quote', given);
+    return () => { document.removeEventListener('selectionchange', read); removeEventListener('nuspaper-quote', given); };
   }, []);
   return (
     <form className="panel" onSubmit={(e) => { e.preventDefault(); getSelection()?.removeAllRanges(); start(async () => { try { const r = await addNote(storyId, quote, note); setMsg(r); if (r.ok) { setQuote(''); setNote(''); } } catch { setMsg({ ok: false, message: FAILED }); } }); }}>
       <h2>Highlight or note</h2>
       {quote ? <p className="serif"><mark>{quote}</mark> <button type="button" className="cite" onClick={() => setQuote('')}>clear</button></p> : <p className="quiet">Select words in the article to highlight them. Notes are never sent to an AI.</p>}
-      <textarea className="field" aria-label="Your note" placeholder="Your note" value={note} onChange={(e) => setNote(e.target.value)} />
+      <textarea ref={area} className="field" aria-label="Your note" placeholder="Your note" value={note} onChange={(e) => setNote(e.target.value)} />
       <button className="btn small" disabled={busy || (!quote && !note.trim())}>{busy ? 'Saving…' : 'Save to library'}</button>
       {msg?.message && <p role="status" className={msg.ok ? 'quiet' : 'error'}>{msg.message}</p>}
     </form>
@@ -282,7 +284,7 @@ export function ReadTracker({ id }: { id: string }) {
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>, due = false;
-    const send = () => { if (!due) return; due = false; saveProgress(id, best.current).catch(() => {}); };
+    const send = () => { if (!due) return; due = false; saveProgress(id, best.current).then((s) => { if (s) dispatchEvent(new CustomEvent('nuspaper-step', { detail: s })); }).catch(() => {}); };
     best.current = 0;
     const measure = () => {
       const el = document.querySelector('.article');

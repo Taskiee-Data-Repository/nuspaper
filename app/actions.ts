@@ -1,8 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AiError, DEFAULT_LIMITS } from '@/lib/ai';
+import { finishedStory, FINISHED, type Step } from '@/lib/edition';
+import { asColour } from '@/lib/marks';
+import { setColour } from '@/lib/mark-store';
 import { answerAboutStory, answerQuestion } from '@/lib/analysis';
 import { collectNews } from '@/lib/collect';
 import { listCollections } from '@/lib/collections';
@@ -25,6 +29,14 @@ export async function signIn(_: unknown, form: FormData): Promise<{ message: str
   const { error } = await db.auth.signInWithPassword({ email: words(form.get('email'), 200), password: String(form.get('password') ?? '') });
   if (error) return { email: words(form.get('email'), 200), message: /invalid/i.test(error.message) ? 'That email or password is not right.' : /JSON|fetch failed/i.test(error.message) ? 'Supabase could not be reached. Check NEXT_PUBLIC_SUPABASE_URL in Vercel, then redeploy.' : error.message };
   redirect('/');
+}
+/** Goes to Google and comes back to /auth/callback. Only the owner's own address is let in. */
+export async function signInGoogle() {
+  const h = await headers();
+  const host = h.get('x-forwarded-host') ?? h.get('host') ?? '';
+  const site = `${h.get('x-forwarded-proto') ?? (/^localhost/.test(host) ? 'http' : 'https')}://${host}`;
+  const { data, error } = await (await userDb()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${site}/auth/callback`, queryParams: { prompt: 'select_account' } } });
+  redirect(error || !data.url ? '/login?google=failed' : data.url);
 }
 export async function signOut() {
   await (await userDb()).auth.signOut();
@@ -90,17 +102,48 @@ export async function addNote(storyId: string, quote: string, note: string): Pro
   revalidatePath('/library');
   return { ok: true, message: 'Saved to your library' };
 }
+export async function addHighlight(storyId: string, quote: string, colour: string): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  await requireOwner();
+  const q = words(quote, 2000);
+  if (!q) return { ok: false, message: 'Select some words first.' };
+  const { data, error } = await adminDb().from('notes').insert({ story_id: id(storyId), quote: q, note: '' }).select('id').single();
+  if (error) return { ok: false, message: 'The highlight could not be saved.' };
+  if (asColour(colour) !== 'yellow') await setColour(data.id, asColour(colour));
+  revalidatePath('/library');
+  return { ok: true, id: data.id };
+}
+export async function recolour(note: string, colour: string): Promise<Result> {
+  await requireOwner();
+  try { await setColour(id(note), asColour(colour)); } catch { return { ok: false, message: 'The colour could not be changed.' }; }
+  revalidatePath('/library');
+  return { ok: true };
+}
+/** Removes the highlight. If you wrote a note with it, the note stays. */
+export async function dropHighlight(note: string): Promise<Result> {
+  await requireOwner();
+  const n = id(note), db = adminDb();
+  const { data } = await db.from('notes').select('note').eq('id', n).maybeSingle();
+  const { error } = data?.note ? await db.from('notes').update({ quote: null }).eq('id', n) : await db.from('notes').delete().eq('id', n);
+  if (error) return { ok: false, message: 'The highlight could not be removed.' };
+  await setColour(n, 'yellow').catch(() => {});
+  revalidatePath('/library');
+  return { ok: true };
+}
 export async function deleteNote(form: FormData) {
   await requireOwner();
+  await setColour(id(form.get('id')), 'yellow').catch(() => {});
   must(await adminDb().from('notes').delete().eq('id', id(form.get('id'))));
   revalidatePath('/library');
 }
-export async function saveProgress(storyId: string, progress: number) {
+export async function saveProgress(storyId: string, progress: number): Promise<Step | null> {
   await requireOwner();
   const db = adminDb();
   // Opening a story again never undoes what you had read.
   const { data } = await db.from('reading').select('progress').eq('story_id', id(storyId)).maybeSingle();
-  await db.from('reading').upsert({ story_id: id(storyId), progress: Math.max(data?.progress ?? 0, Math.min(100, Math.max(0, Math.round(Number(progress) || 0)))), updated_at: new Date().toISOString() });
+  const now = Math.max(data?.progress ?? 0, Math.min(100, Math.max(0, Math.round(Number(progress) || 0))));
+  await db.from('reading').upsert({ story_id: id(storyId), progress: now, updated_at: new Date().toISOString() });
+  // Reading must never fail because of the game.
+  return now >= FINISHED && (data?.progress ?? 0) < FINISHED ? finishedStory(id(storyId)).catch(() => null) : null;
 }
 
 export async function follow(form: FormData) {

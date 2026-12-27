@@ -289,3 +289,26 @@ test('percentages, years and ages never gain a rupee sign', async () => {
   const n = await ocr.restoreRupees(lines, { px: new Uint8Array(100 * 30).fill(255), W: 100, H: 30, channels: 1 }, 100, async () => ({ s: '0', conf: 99 }));
   assert.equal(n, 0); assert.deepEqual(lines.map((l) => l.words[0].s), ['41.7%', '2028', '31-year-old', '₹500']);
 });
+
+// ---------------------------------------------------------------- finish the paper
+import * as streak from '../lib/streak.ts';
+test('a newspaper day ends at 4 am in India', () => {
+  assert.equal(streak.paperDay(new Date('2026-12-27T19:00:00Z')), '2026-12-27'); // 12.30 am on the 28th
+  assert.equal(streak.paperDay(new Date('2026-12-27T22:29:00Z')), '2026-12-27');
+  assert.equal(streak.paperDay(new Date('2026-12-27T22:31:00Z')), '2026-12-28');
+});
+test('one missed day a week is a rest day, a second one ends the streak', () => {
+  const days = (...d: number[]) => new Set(d.map((n) => `2026-12-${String(n).padStart(2, '0')}`)); // the 21st is a Monday
+  assert.equal(streak.streakOf(days(21, 22, 24, 25), '2026-12-25').days, 4);
+  assert.equal(streak.streakOf(days(21, 23, 25), '2026-12-25').days, 1);
+  assert.equal(streak.streakOf(days(26, 28), '2026-12-28').days, 2); // Sunday rests
+  assert.equal(streak.streakOf(days(26, 29), '2026-12-29').days, 2 ); // Sunday, then Monday of a new week
+  assert.equal(streak.streakOf(days(24, 25), '2026-12-26').days, 2); // today is still open
+  assert.equal(streak.streakOf(days(), '2026-12-26').days, 0);
+  assert.equal(streak.streakOf(days(1, 2, 3, 25), '2026-12-25').best, 3);
+  assert.deepEqual(streak.weekOf(days(22, 24), '2026-12-25').map((d) => d.state), ['before', 'done', 'rest', 'done', 'open', 'ahead', 'ahead']);
+});
+test('the five stories come from different sections first', () => {
+  const s = (n: number, category: string) => ({ n, category });
+  assert.deepEqual(streak.pickFive([s(1, 'a'), s(2, 'a'), s(3, 'b'), s(4, 'a'), s(5, 'c'), s(6, 'b')]).map((x) => x.n), [1, 3, 5, 2, 6]);
+});

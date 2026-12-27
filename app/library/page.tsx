@@ -6,14 +6,17 @@ import { Photo } from '@/components/photo';
 import { SaveButton } from '@/components/save';
 import { Page } from '@/components/ui';
 import { listCollections } from '@/lib/collections';
+import { COLOURS } from '@/lib/marks';
+import { coloursOf } from '@/lib/mark-store';
 import { when, plural } from '@/lib/format';
 import { must, requireOwner } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Library' };
+type Q = { c?: string; hl?: string };
 const NoteExport = ({ c }: { c?: string }) => <div className="chips"><a className="btn small" href={`/api/export/notes${c ? `?c=${c}` : ''}`} download>Notes as Word</a><Link className="btn small" href={`/library/print${c ? `?c=${c}` : ''}`}>Notes as PDF</Link></div>;
-export default async function Library({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
-  const { c } = await searchParams;
+export default async function Library({ searchParams }: { searchParams: Promise<Q> }) {
+  const { c, hl } = await searchParams;
   const db = await requireOwner();
   const [cols, savedAll, notes, reading] = await Promise.all([
     listCollections(),
@@ -23,6 +26,10 @@ export default async function Library({ searchParams }: { searchParams: Promise<
   ]);
   const collections = cols;
   const saved = must(savedAll) as any[], noteList = must(notes) as any[], going = must(reading) as any[];
+  const colours = await coloursOf(noteList.filter((n) => n.quote).map((n) => n.id));
+  const colour = (n: any) => (n.quote ? colours.get(n.id) ?? 'yellow' : '');
+  const has = COLOURS.filter(([k]) => noteList.some((n) => colour(n) === k));
+  const notesShown = has.some(([k]) => k === hl) ? noteList.filter((n) => colour(n) === hl) : noteList;
   const chosen = collections.find((x) => x.id === c);
   const shown = chosen ? saved.filter((s) => s.collection_id === chosen.id) : saved;
   return (
@@ -39,8 +46,9 @@ export default async function Library({ searchParams }: { searchParams: Promise<
           {!shown.length && <p className="quiet">Nothing in this collection yet.</p>}
           {chosen && <form action={deleteCollection} style={{ marginTop: 14 }}><input type="hidden" name="id" value={chosen.id} /><button className="btn small">Delete this collection</button><p className="quiet" style={{ marginTop: 6 }}>Its stories stay saved.</p></form>}
         </section>}
-        <section><div className="with-tools"><h2 className="section-title">Highlights and notes</h2>{noteList.length > 0 && <NoteExport />}</div>
-          {noteList.length ? noteList.map((n) => <div key={n.id} className="block" style={{ marginBottom: 14 }}>{n.quote && <p className="serif"><mark>{n.quote}</mark></p>}{n.note && <p style={{ whiteSpace: 'pre-line' }}><b>My note:</b> {n.note}</p>}<div className="meta"><Link href={`/story/${n.story_id}`}>{n.stories?.headline}</Link><span>{when(n.created_at)}</span><form action={deleteNote}><input type="hidden" name="id" value={n.id} /><button className="cite" style={{ verticalAlign: 'baseline' }}>Delete</button></form></div></div>) : <p className="quiet">Select words in an article to highlight them. Notes are never sent to an AI.</p>}
+        <section id="marks"><div className="with-tools"><h2 className="section-title">Highlights and notes</h2>{noteList.length > 0 && <NoteExport />}</div>
+          {has.length > 1 && <nav className="chips by-colour" aria-label="Highlight colour"><Link className="chip" href="/library#marks" aria-current={notesShown === noteList ? 'true' : undefined}>All</Link>{has.map(([k, n]) => <Link key={k} className="chip" href={`/library?hl=${k}#marks`} aria-current={hl === k ? 'true' : undefined}><i className={`swatch ${k}`} />{n}</Link>)}</nav>}
+          {noteList.length ? notesShown.map((n) => <div key={n.id} className="block" style={{ marginBottom: 14 }}>{n.quote && <p className="serif"><mark className={colour(n)}>{n.quote}</mark></p>}{n.note && <p style={{ whiteSpace: 'pre-line' }}><b>My note:</b> {n.note}</p>}<div className="meta"><Link href={`/story/${n.story_id}`}>{n.stories?.headline}</Link><span>{when(n.created_at)}</span><form action={deleteNote}><input type="hidden" name="id" value={n.id} /><button className="cite" style={{ verticalAlign: 'baseline' }}>Delete</button></form></div></div>) : <p className="quiet">Select words in an article to highlight them. Notes are never sent to an AI.</p>}
         </section>
       </div>
     </Page>
