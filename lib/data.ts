@@ -6,6 +6,8 @@ import { adminDb, must } from './supabase';
 export type StoryCard = {
   id: string; headline: string; category: string | null; places: string[]; last_changed: string; first_seen: string; state: 'waiting' | 'complete' | 'headline' | 'hidden';
   article_count: number; publisher_count: number; has_official: boolean; excerpt: string; publisher: string; url: string; image_url: string | null; words: number; saved: boolean;
+  /** Set when the card stands for one publisher's own report. */
+  article?: string; full?: boolean;
 };
 const CARD = 'id,headline,title,deck,state,lead_id,image_url,words,category,places,last_changed,first_seen,article_count,publisher_count,has_official,articles(id,headline,excerpt,url,published_at,sources(publisher,kind)),saved_stories(story_id)';
 
@@ -99,4 +101,21 @@ export async function categoryPhotos(db: SupabaseClient): Promise<Record<string,
   const out: Record<string, string> = {};
   for (const r of rows) if (r.category && !out[r.category]) out[r.category] = r.image_url;
   return out;
+}
+
+/** Everything collected from one newspaper, newest first, under that paper's own headline and photo. */
+export async function listPaper(db: SupabaseClient, publisher: string, f: { when?: string; category?: string; limit: number; offset: number }): Promise<StoryCard[]> {
+  let q = db.from('articles').select('id,headline,excerpt,url,image_url,published_at,sources!inner(publisher),article_pages(state,image_url,words,language,english_headline),stories!inner(id,category,places,first_seen,last_changed,state,article_count,publisher_count,has_official,saved_stories(story_id))')
+    .eq('sources.publisher', publisher).neq('stories.state', 'hidden').order('published_at', { ascending: false }).order('id').range(f.offset, f.offset + f.limit - 1);
+  q = f.category ? q.eq('stories.category', f.category) : q.or('category.is.null,category.neq.none', { referencedTable: 'stories' });
+  if (f.when === 'today') q = q.gte('published_at', istDay(0).toISOString());
+  if (f.when === 'yesterday') q = q.gte('published_at', istDay(1).toISOString()).lt('published_at', istDay(0).toISOString());
+  if (f.when === 'week') q = q.gte('published_at', istDay(6).toISOString());
+  return (must(await q) as any[]).filter((a) => languageOf(a.headline) === 'en').map((a) => {
+    const s = a.stories, page = a.article_pages, full = page?.state === 'full';
+    return {
+      ...s, headline: a.headline, excerpt: languageOf(a.excerpt) === 'en' ? a.excerpt : '', publisher, url: a.url, image_url: page?.image_url ?? a.image_url, words: full ? page.words : 0,
+      first_seen: a.published_at, last_changed: a.published_at, article_count: 1, publisher_count: 1, saved: Array.isArray(s.saved_stories) ? s.saved_stories.length > 0 : !!s.saved_stories, article: a.id, full,
+    };
+  });
 }

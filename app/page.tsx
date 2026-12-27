@@ -2,8 +2,9 @@ import Link from 'next/link';
 import { CollectButton, PrepareStatus } from '@/components/client';
 import { Icon, StoryItem, StoryList } from '@/components/ui';
 import { CATEGORIES, categoryBySlug, PLACES } from '@/lib/categories';
-import { briefPoints, countWaiting, lastCollect, listStories, type StoryCard } from '@/lib/data';
+import { briefPoints, countWaiting, lastCollect, listPaper, listStories, type StoryCard } from '@/lib/data';
 import { longDate, when } from '@/lib/format';
+import { PAPERS, paperBySlug } from '@/lib/papers';
 import { score } from '@/lib/prepare';
 import { requireOwner } from '@/lib/supabase';
 
@@ -22,18 +23,20 @@ function pickTop(all: StoryCard[]) {
   return top.filter(Boolean);
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ when?: string; category?: string; place?: string; page?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ paper?: string; when?: string; category?: string; place?: string; page?: string }> }) {
   const p = await searchParams;
   const db = await requireOwner();
   const cat = categoryBySlug(p.category);
+  const paper = paperBySlug(p.paper);
   const place = PLACES.includes(p.place ?? '') ? p.place : undefined;
   const page = Math.max(0, Math.min(50, Number(p.page) || 0));
-  const front = !p.when && !cat && !place && page === 0;
+  const front = !p.when && !cat && !place && !paper && page === 0;
   const [stories, last, waiting, more] = await Promise.all([
-    listStories(db, front ? { sinceHours: 72, limit: 160 } : { when: p.when, category: cat?.slug, place, limit: SIZE + 1, offset: page * SIZE }),
+    paper ? listPaper(db, paper.publisher, { when: p.when, category: cat?.slug, limit: SIZE + 1, offset: page * SIZE }) : listStories(db, front ? { sinceHours: 72, limit: 160 } : { when: p.when, category: cat?.slug, place, limit: SIZE + 1, offset: page * SIZE }),
     lastCollect(), countWaiting(db), front ? listStories(db, { state: 'headline', sinceHours: 24, limit: 14 }) : [],
   ]);
-  const link = (o: Record<string, string>) => { const q = new URLSearchParams(Object.entries({ when: p.when ?? '', category: cat?.slug ?? '', place: place ?? '', ...o }).filter(([, v]) => v)); return q.size ? `/?${q}` : '/'; };
+  if (paper && page === 0) { const lead = stories.slice(0, 12).findIndex((s) => s.full && s.image_url); if (lead > 0) stories.unshift(...stories.splice(lead, 1)); }
+  const link = (o: Record<string, string>) => { const q = new URLSearchParams(Object.entries({ paper: paper?.slug ?? '', when: p.when ?? '', category: cat?.slug ?? '', place: place ?? '', ...o }).filter(([, v]) => v)); return q.size ? `/?${q}` : '/'; };
   const top = front ? pickTop(stories) : [];
   const brief = front && stories.length ? await briefPoints(db, [...top, ...stories.filter((s) => !top.includes(s))].slice(0, 60)) : [];
   const rest = stories.filter((s) => !top.includes(s));
@@ -41,17 +44,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ w
 
   return (
     <main className="page front">
-      <header className="nameplate">
-        <h1>{cat?.name ?? place ?? 'Nuspaper'}</h1>
+      <header className={`nameplate${front ? '' : ' inner'}`}>
+        <h1>{paper?.name ?? cat?.name ?? place ?? 'Nuspaper'}</h1>
         <div><span>{longDate()}</span>{last && <span className="quiet">Updated {when(last.at).toLowerCase()}</span>}</div>
       </header>
       <nav className="strip" aria-label="Sections">
-        {TIMES.map(([v, n]) => <Link key={n} href={link({ when: v, page: '', category: v ? cat?.slug ?? '' : '', place: v ? place ?? '' : '' })} aria-current={(v ? p.when === v : front) ? 'page' : undefined}>{n}</Link>)}
+        {TIMES.map(([v, n]) => <Link key={n} href={link({ when: v, page: '', category: v ? cat?.slug ?? '' : '', place: v ? place ?? '' : '', ...(v ? {} : { paper: '' }) })} aria-current={(v ? p.when === v : front) ? 'page' : undefined}>{n}</Link>)}
         {CATEGORIES.map((c) => <Link key={c.slug} href={link({ category: c.slug, page: '' })} aria-current={cat?.slug === c.slug ? 'page' : undefined}>{c.short}</Link>)}
       </nav>
+      <nav className="papers" aria-label="Newspapers">{PAPERS.map((x) => <Link key={x.slug} href={paper === x ? '/' : `/?paper=${x.slug}`} aria-current={paper === x ? 'page' : undefined}>{x.name}</Link>)}</nav>
       <PrepareStatus waiting={waiting} start={front && waiting > 0 && !stories.length} />
 
-      {!stories.length && !(waiting && front) && <div className="empty"><h2 className="title">{last ? 'Nothing here yet' : 'Your first edition'}</h2><p>{last ? 'No complete stories match this view. Try another section, or collect the latest news.' : 'Collect today’s news to fill the front page with complete articles and photos.'}</p><CollectButton solid /></div>}
+      {!stories.length && !(waiting && front) && <div className="empty"><h2 className="title">{paper ? `Nothing from ${paper.name} yet` : last ? 'Nothing here yet' : 'Your first edition'}</h2><p>{paper ? 'Its articles appear after the next collection. If this stays empty, the usage page shows whether the feed is working.' : last ? 'No complete stories match this view. Try another section, or collect the latest news.' : 'Collect today’s news to fill the front page with complete articles and photos.'}</p><CollectButton solid /></div>}
 
       {front && top.length > 0 && <>
         <section className="top-stories" aria-label="Top stories">
@@ -75,8 +79,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ w
       </>}
 
       {!front && stories.length > 0 && <>
-        {cat && <p className="quiet" style={{ marginBottom: 14 }}>{cat.covers[0].toUpperCase() + cat.covers.slice(1)}</p>}
-        <StoryList stories={stories.slice(0, SIZE)} lead={page === 0} />
+        {paper && <p className="quiet" style={{ marginBottom: 14 }}>{cat ? `${cat.name} from` : 'Everything collected from'} {paper.name}, newest first.{stories.some((s) => !s.full) ? ' “Summary only” means the full text is on the paper’s own site.' : ''}{cat && <> <Link href={link({ category: '', page: '' })}>Show all sections</Link></>}</p>}
+        {cat && !paper && <p className="quiet" style={{ marginBottom: 14 }}>{cat.covers[0].toUpperCase() + cat.covers.slice(1)}</p>}
+        <StoryList stories={stories.slice(0, SIZE)} lead={page === 0 && (!paper || !!stories[0].image_url)} />
         <div className="pair" style={{ marginTop: 16 }}>
           {page > 0 ? <Link className="btn small" href={link({ page: String(page - 1) })}>Newer</Link> : <span />}
           {stories.length > SIZE && <Link className="btn small" href={link({ page: String(page + 1) })}>Older</Link>}

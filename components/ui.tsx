@@ -24,7 +24,7 @@ export const BackLink = ({ href, label = 'Back' }: { href: string; label?: strin
 
 const isUpdated = (s: StoryCard) => s.article_count > 1 && Date.parse(s.last_changed) - Date.parse(s.first_seen) > 10 * 60000 && Date.now() - Date.parse(s.last_changed) < 24 * 3600e3;
 const Byline = ({ s }: { s: StoryCard }) => (
-  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}</span>
+  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}{s.article && !s.full && <span>Summary only</span>}</span>
 );
 
 /** hero: the lead of the page. tile: photo above the headline. row: headline with a small photo beside it. */
@@ -33,7 +33,7 @@ export function StoryItem({ s, kind = 'row', section = true }: { s: StoryCard; k
   const cat = categoryBySlug(s.category)?.short;
   return (
     <article className={`story ${kind}`}>
-      <Link href={`/story/${s.id}`} className="story-main">
+      <Link href={`/story/${s.id}${s.article ? `?a=${s.article}` : ''}`} className="story-main">
         {s.image_url && <Photo src={s.image_url} eager={kind === 'hero'} className={kind === 'row' ? 'thumb' : 'wide'} />}
         <span className="story-text">
           {(section || isUpdated(s)) && <span className="section-name">{section && cat}{isUpdated(s) && <span className="badge">New report</span>}</span>}

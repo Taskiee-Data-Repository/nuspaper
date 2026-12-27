@@ -4,6 +4,7 @@ import { sortWithAi } from './analysis';
 import { parseFeed, type FeedItem } from './feed';
 import { findPlaces, isOutOfScope, sameStory, sortCategory } from './sort';
 import { languageOf } from './page';
+import { LATER_FEEDS } from './papers';
 import { adminDb, must } from './supabase';
 
 type Source = { id: string; publisher: string; url: string; kind: 'official' | 'press'; category: string | null; followed_only: boolean; max_items: number; fail_count: number; etag: string | null; last_modified: string | null };
@@ -23,6 +24,17 @@ async function readFeed(s: Source): Promise<{ xml: string | null; etag: string |
   return { xml, etag: res.headers.get('etag'), modified: res.headers.get('last-modified') };
 }
 
+async function addLaterFeeds() {
+  const db = adminDb();
+  const { data } = await db.from('settings').select('value').eq('key', 'feeds_added').maybeSingle();
+  const had = (Array.isArray(data?.value) ? data.value : []) as string[];
+  const fresh = LATER_FEEDS.filter((f) => !had.includes(f.id));
+  if (!fresh.length) return;
+  const { error } = await db.from('sources').upsert(fresh, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) { console.error('Could not add feeds', error.message); return; }
+  await db.from('settings').upsert({ key: 'feeds_added', value: [...had, ...fresh.map((f) => f.id)] });
+}
+
 export async function collectNews(): Promise<CollectResult> {
   const db = adminDb();
   const started = Date.now();
@@ -33,6 +45,7 @@ export async function collectNews(): Promise<CollectResult> {
 
   const result: CollectResult = { added: 0, updated: 0, stories: 0, feedsOk: 0, feedsFailed: [], sortedByAi: 0 };
   try {
+    await addLaterFeeds();
     const sources = must(await db.from('sources').select('*').eq('active', true)) as Source[];
     const terms = (must(await db.from('follows').select('terms')) as { terms: string[] }[]).flatMap((f) => f.terms).map((t) => t.toLowerCase()).filter((t) => t.length > 2);
     const oldest = started - 7 * 86400e3;
