@@ -1,0 +1,1 @@
+export default function Loading() { return <main className="page reading"><div className="writing" style={{ paddingTop: 70 }} role="status" aria-label="Opening the story"><i style={{ height: 260 }} /><i style={{ height: 40 }} /><i style={{ height: 40, width: '70%' }} /><i /><i /><i /></div></main>; }

@@ -6,7 +6,11 @@ import { AiError, DEFAULT_LIMITS } from '@/lib/ai';
 import { answerAboutStory, answerQuestion } from '@/lib/analysis';
 import { collectNews } from '@/lib/collect';
 import { listCollections } from '@/lib/collections';
-import { storyReports } from '@/lib/data';
+import { listStories, searchStories, storyReports } from '@/lib/data';
+import { when } from '@/lib/format';
+import { paperBySlug } from '@/lib/papers';
+import { getPrefs, savePrefs } from '@/lib/prefs';
+import { listEditions } from '@/lib/print-server';
 import { adminDb, must, requireOwner, userDb } from '@/lib/supabase';
 import type { Answer } from '@/lib/types';
 
@@ -92,7 +96,10 @@ export async function deleteNote(form: FormData) {
 }
 export async function saveProgress(storyId: string, progress: number) {
   await requireOwner();
-  await adminDb().from('reading').upsert({ story_id: id(storyId), progress: Math.max(0, Math.min(100, Math.round(progress))), updated_at: new Date().toISOString() });
+  const db = adminDb();
+  // Opening a story again never undoes what you had read.
+  const { data } = await db.from('reading').select('progress').eq('story_id', id(storyId)).maybeSingle();
+  await db.from('reading').upsert({ story_id: id(storyId), progress: Math.max(data?.progress ?? 0, Math.min(100, Math.max(0, Math.round(Number(progress) || 0)))), updated_at: new Date().toISOString() });
 }
 
 export async function follow(form: FormData) {
@@ -138,6 +145,41 @@ export async function askStory(storyId: string, question: string, before: { q: s
     const reports = (await storyReports(adminDb(), id(storyId))).sort((a, b) => b.words - a.words);
     return { ok: true, answer: await answerAboutStory(storyId, reports, q, earlier) };
   } catch (e) { return { ok: false, message: e instanceof AiError ? e.message : 'The question could not be answered. Please try again.' }; }
+}
+
+export async function quickFind(q: string): Promise<{ id: string; headline: string; publisher: string; when: string; image: string | null }[]> {
+  const db = await requireOwner();
+  const text = words(q, 100);
+  if (text.length < 2) return [];
+  const ids = await searchStories(db, text, 24);
+  const found = await listStories(db, { ids, limit: 24 });
+  return ids.flatMap((x) => found.filter((f) => f.id === x)).slice(0, 7).map((s) => ({ id: s.id, headline: s.headline, publisher: s.publisher, when: when(s.last_changed), image: s.image_url }));
+}
+export async function mute(term: string): Promise<Result> {
+  await requireOwner();
+  const t = words(term, 50).replace(/\s+/g, ' ');
+  if (t.length < 2) return { ok: false, message: 'Type at least two letters.' };
+  const { mutes } = await getPrefs();
+  if (mutes.length >= 60) return { ok: false, message: 'You have muted 60 topics, which is the most allowed.' };
+  if (!mutes.some((m) => m.toLowerCase() === t.toLowerCase())) await savePrefs({ mutes: [...mutes, t] });
+  revalidatePath('/', 'layout');
+  return { ok: true, message: `Stories about ${t} are now hidden` };
+}
+export async function unmute(form: FormData) {
+  await requireOwner();
+  const t = String(form.get('term') ?? '');
+  await savePrefs({ mutes: (await getPrefs()).mutes.filter((m) => m !== t) });
+  revalidatePath('/', 'layout');
+}
+export async function saveNotify(on: boolean, time: string): Promise<Result> {
+  await requireOwner();
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { ok: false, message: 'Choose a time first.' };
+  await savePrefs({ notify: { on, time } });
+  return { ok: true };
+}
+export async function editionDates(paper: string): Promise<string[]> {
+  await requireOwner();
+  return paperBySlug(paper) ? (await listEditions(paper)).map((e) => e.date) : [];
 }
 
 export async function setFeedActive(form: FormData) {

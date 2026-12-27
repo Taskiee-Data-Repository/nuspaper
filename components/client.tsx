@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
 import { addNote, ask, askStory, collectNow, saveProgress, type Result } from '@/app/actions';
 import { indianVoice, keepSpeed, savedSpeed, SpeedRow } from './listen';
+import { PAPERS } from '@/lib/papers';
 import { Photo } from './photo';
+import { SearchButton } from './shell';
 import type { Sentence } from '@/lib/check';
 import { LEVELS, MAP_LEVELS, QUESTIONS, type Analysis, type Answer, type LevelKey } from '@/lib/types';
 
@@ -28,8 +30,10 @@ export function Nav() {
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') navigator.serviceWorker.register('/sw.js').catch(() => {});
     return () => { removeEventListener('online', set); removeEventListener('offline', set); };
   }, []);
+  const search = useSearchParams();
   if (path === '/login') return null;
-  const active = (href: string) => (href === '/' ? path === '/' || path.startsWith('/story') || path === '/usage' : path.startsWith(href));
+  const paper = path === '/' ? search.get('paper') : null;
+  const active = (href: string) => (href === '/' ? path === '/' || path.startsWith('/story') : path.startsWith(href));
   return (
     <>
       {offline && <div className="offline" role="status">You are offline. Showing saved pages.</div>}
@@ -37,6 +41,12 @@ export function Nav() {
         {NAV.map(([href, label, d]) => (
           <Link key={href} href={href} aria-current={active(href) ? 'page' : undefined}><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{label}</Link>
         ))}
+        <div className="side">
+          <SearchButton wide />
+          <h2>Newspapers</h2>
+          {PAPERS.map((p) => <Link key={p.slug} href={`/?paper=${p.slug}`} aria-current={paper === p.slug ? 'page' : undefined}>{p.name}</Link>)}
+          <Link href="/settings" className="side-end" aria-current={path === '/settings' || path === '/usage' ? 'page' : undefined}><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" /></svg>Settings</Link>
+        </div>
       </nav>
     </>
   );
@@ -187,7 +197,7 @@ export function StoryTabs({ id, start, original, ours, needsWriting }: { id: str
   const go = (t: Tab) => {
     if (t === tab) return;
     setTab(t);
-    dispatchEvent(new Event('nuspaper-tab'));
+    dispatchEvent(new CustomEvent('nuspaper-tab', { detail: id }));
     const q = new URLSearchParams(location.search);
     if (t === 'original') q.delete('tab'); else q.set('tab', t);
     history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}`);
@@ -269,7 +279,9 @@ export function ReadTracker({ id }: { id: string }) {
   const best = useRef(0);
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout>, due = false;
+    const send = () => { if (!due) return; due = false; saveProgress(id, best.current).catch(() => {}); };
+    best.current = 0;
     const measure = () => {
       const el = document.querySelector('.article');
       if (!el) return;
@@ -279,12 +291,15 @@ export function ReadTracker({ id }: { id: string }) {
       const seen = Math.min(100, Math.max(1, ((innerHeight - r.top) / Math.max(r.height, 1)) * 100));
       if (seen < best.current + 10 && !(seen >= 95 && best.current < 95)) return;
       best.current = seen;
+      try { const all = JSON.parse(sessionStorage.getItem('nuspaper-progress') ?? '{}'); all[id] = Math.max(all[id] ?? 0, Math.round(seen)); sessionStorage.setItem('nuspaper-progress', JSON.stringify(all)); } catch { /* private mode */ }
       clearTimeout(timer);
-      timer = setTimeout(() => { saveProgress(id, seen).catch(() => {}); }, 1200);
+      due = true;
+      timer = setTimeout(send, 1200);
     };
     measure();
     addEventListener('scroll', measure, { passive: true });
-    return () => { removeEventListener('scroll', measure); clearTimeout(timer); };
+    // Leaving early still counts.
+    return () => { removeEventListener('scroll', measure); clearTimeout(timer); send(); };
   }, [id]);
   return <div className="progress" ref={line} aria-hidden="true" />;
 }
@@ -333,7 +348,9 @@ export function Briefing({ items }: { items: BriefItem[] }) {
   const [can, setCan] = useState(true);
   const run = useRef(0);
   useEffect(() => { setCan('speechSynthesis' in window); setRate(savedSpeed()); return () => { run.current++; window.speechSynthesis?.cancel(); }; }, []);
+  useEffect(() => { const quiet = () => { run.current++; setPlaying(false); }; addEventListener('nuspaper-voice', quiet); return () => removeEventListener('nuspaper-voice', quiet); }, []);
   const speak = (i: number, r = rate) => {
+    dispatchEvent(new Event('nuspaper-hush'));
     const synth = window.speechSynthesis;
     const mine = ++run.current;
     synth.cancel();
@@ -374,20 +391,6 @@ export function Briefing({ items }: { items: BriefItem[] }) {
       <section><h2 className="section-title">In this edition</h2>
         {items.map((s, i) => <Link key={s.id} className="brief-row" href={`/story/${s.id}`} aria-current={playing && i === at ? 'true' : undefined}><span className="stack" style={{ gap: 3, flex: 1 }}><span className="quiet">{s.category}</span><strong>{s.headline}</strong><span className="quiet">{s.publisher}</span></span>{s.image && <Photo src={s.image} className="thumb" />}</Link>)}
       </section>
-    </div>
-  );
-}
-
-export function Comfort() {
-  const [dark, setDark] = useState(false);
-  const [size, setSize] = useState('1');
-  useEffect(() => { setDark(document.documentElement.dataset.theme === 'dark'); setSize(localStorage.getItem('newsly-size') ?? '1'); }, []);
-  const theme = (d: boolean) => { setDark(d); document.documentElement.dataset.theme = d ? 'dark' : 'light'; localStorage.setItem('newsly-theme', d ? 'dark' : 'light'); };
-  const text = (v: string) => { setSize(v); document.documentElement.style.setProperty('--size', v); localStorage.setItem('newsly-size', v); };
-  return (
-    <div className="stack">
-      <div className="segment" style={{ margin: 0 }}><button aria-pressed={!dark} onClick={() => theme(false)}>Light</button><button aria-pressed={dark} onClick={() => theme(true)}>Dark</button></div>
-      <div className="segment" style={{ margin: 0 }}>{[['0.92', 'Small'], ['1', 'Normal'], ['1.12', 'Large'], ['1.25', 'Larger']].map(([v, n]) => <button key={v} aria-pressed={size === v} onClick={() => text(v)}>{n}</button>)}</div>
     </div>
   );
 }

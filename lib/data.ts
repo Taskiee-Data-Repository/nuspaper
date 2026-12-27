@@ -1,15 +1,17 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { blockText, languageOf, type Block } from './page';
+import { getPrefs, isMuted } from './prefs';
+import { keyWords } from './sort';
 import { adminDb, must } from './supabase';
 
 export type StoryCard = {
   id: string; headline: string; category: string | null; places: string[]; last_changed: string; first_seen: string; state: 'waiting' | 'complete' | 'headline' | 'hidden';
-  article_count: number; publisher_count: number; has_official: boolean; excerpt: string; publisher: string; url: string; image_url: string | null; words: number; saved: boolean;
+  article_count: number; publisher_count: number; has_official: boolean; excerpt: string; publisher: string; url: string; image_url: string | null; words: number; saved: boolean; read: number;
   /** Set when the card stands for one publisher's own report. */
   article?: string; full?: boolean; printPage?: string;
 };
-const CARD = 'id,headline,title,deck,state,lead_id,image_url,words,category,places,last_changed,first_seen,article_count,publisher_count,has_official,articles(id,headline,excerpt,url,published_at,sources(publisher,kind)),saved_stories(story_id)';
+const CARD = 'id,headline,title,deck,state,lead_id,image_url,words,category,places,last_changed,first_seen,article_count,publisher_count,has_official,articles(id,headline,excerpt,url,published_at,sources(publisher,kind)),saved_stories(story_id),reading(progress)';
 
 export type Filter = { when?: string; category?: string; place?: string; ids?: string[]; limit?: number; offset?: number; sinceHours?: number; state?: 'complete' | 'headline' | 'any' };
 
@@ -19,10 +21,11 @@ export function istDay(daysAgo = 0, now = new Date()): Date {
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - daysAgo) - 330 * 60000);
 }
 
+const progress = (v: any): number => (Array.isArray(v) ? v[0] : v)?.progress ?? 0;
 function toCard(r: any): StoryCard {
   const lead = r.articles.find((a: any) => a.id === r.lead_id) ?? r.articles.find((a: any) => a.headline === r.headline) ?? r.articles[0];
   const saved = Array.isArray(r.saved_stories) ? r.saved_stories.length > 0 : !!r.saved_stories;
-  return { ...r, headline: r.title ?? r.headline, excerpt: r.deck ?? lead?.excerpt ?? '', publisher: lead?.sources?.publisher ?? '', url: lead?.url ?? '', saved };
+  return { ...r, headline: r.title ?? r.headline, excerpt: r.deck ?? lead?.excerpt ?? '', publisher: lead?.sources?.publisher ?? '', url: lead?.url ?? '', saved, read: progress(r.reading) };
 }
 
 export async function listStories(db: SupabaseClient, f: Filter): Promise<StoryCard[]> {
@@ -40,7 +43,8 @@ export async function listStories(db: SupabaseClient, f: Filter): Promise<StoryC
   if (f.when === 'yesterday') q = q.gte('last_changed', istDay(1).toISOString()).lt('last_changed', istDay(0).toISOString());
   if (f.when === 'week') q = q.gte('last_changed', istDay(6).toISOString());
   if (f.sinceHours) q = q.gte('last_changed', new Date(Date.now() - f.sinceHours * 3600e3).toISOString());
-  return (must(await q) as any[]).filter((r) => r.articles.length).map(toCard);
+  const { mutes } = await getPrefs();
+  return (must(await q) as any[]).filter((r) => r.articles.length).map(toCard).filter((c) => f.ids || !isMuted(`${c.headline} ${c.excerpt}`, mutes));
 }
 
 export async function searchStories(db: SupabaseClient, q: string, max = 60): Promise<string[]> {
@@ -92,10 +96,29 @@ export async function countWaiting(db: SupabaseClient): Promise<number> {
   const { count } = await db.from('stories').select('id', { count: 'exact', head: true }).eq('state', 'waiting').or('category.is.null,category.neq.none').gte('last_changed', new Date(Date.now() - 3 * 86400e3).toISOString());
   return count ?? 0;
 }
-/** The first checked key point of each story that already has a Nuspaper version, in the order given. */
-export async function briefPoints(db: SupabaseClient, stories: StoryCard[]): Promise<{ id: string; text: string }[]> {
+/** The checked key points of each story that already has a Nuspaper version, in the order given. */
+export async function briefPoints(db: SupabaseClient, stories: StoryCard[]): Promise<{ id: string; text: string; points: string[] }[]> {
+  if (!stories.length) return [];
   const rows = must(await db.from('analyses').select('story_id,status,started_at,points:payload->points').in('story_id', stories.map((s) => s.id)).neq('status', 'working').order('started_at', { ascending: false })) as { story_id: string; points: { text: string; label: string }[] | null }[];
-  return stories.flatMap((s) => { const t = rows.find((r) => r.story_id === s.id && r.points)?.points?.find((p) => p.label === 'fact')?.text; return t ? [{ id: s.id, text: t }] : []; });
+  return stories.flatMap((s) => { const list = rows.find((r) => r.story_id === s.id && r.points)?.points?.filter((p) => p.label === 'fact').map((p) => p.text) ?? []; return list.length ? [{ id: s.id, text: list[0], points: list }] : []; });
+}
+/** Stories you started and did not finish. */
+export async function unfinished(db: SupabaseClient, max = 4): Promise<StoryCard[]> {
+  const rows = must(await db.from('reading').select('story_id').gte('progress', 8).lt('progress', 90).gte('updated_at', new Date(Date.now() - 7 * 86400e3).toISOString()).order('updated_at', { ascending: false }).limit(max)) as { story_id: string }[];
+  const found = await listStories(db, { ids: rows.map((r) => r.story_id), limit: max });
+  return rows.flatMap((r) => found.filter((f) => f.id === r.story_id));
+}
+/** Earlier and later reports on the same matter. They must share a name and at least one more telling word. */
+export async function storyTimeline(db: SupabaseClient, story: { id: string; headline: string }): Promise<StoryCard[]> {
+  const mine = keyWords(story.headline);
+  if (mine.names.length < 1 || mine.words.length < 2) return [];
+  const ids = (await searchStories(db, orTerms(mine.names.slice(0, 5)), 40)).filter((x) => x !== story.id).slice(0, 40);
+  const found = (await listStories(db, { ids, limit: 40 })).filter((s) => {
+    const theirs = keyWords(s.headline);
+    const shared = mine.words.filter((w) => theirs.words.includes(w));
+    return shared.length >= 2 && mine.names.some((n) => theirs.words.includes(n.toLowerCase()) || theirs.names.includes(n));
+  });
+  return found.sort((a, b) => (a.last_changed < b.last_changed ? 1 : -1)).slice(0, 8);
 }
 /** The newest photo in each category, for the Explore page. */
 export async function categoryPhotos(db: SupabaseClient): Promise<Record<string, string>> {
@@ -107,18 +130,19 @@ export async function categoryPhotos(db: SupabaseClient): Promise<Record<string,
 
 /** Everything collected from one newspaper, newest first, under that paper's own headline and photo. */
 export async function listPaper(db: SupabaseClient, publisher: string, f: { print?: boolean; edition?: string; when?: string; category?: string; limit: number; offset: number }): Promise<StoryCard[]> {
-  let q = db.from('articles').select('id,headline,excerpt,url,image_url,published_at,publisher_section,sources!inner(publisher,url),article_pages(state,image_url,words,language,english_headline),stories!inner(id,category,places,first_seen,last_changed,state,article_count,publisher_count,has_official,saved_stories(story_id))')
+  let q = db.from('articles').select('id,headline,excerpt,url,image_url,published_at,publisher_section,sources!inner(publisher,url),article_pages(state,image_url,words,language,english_headline),stories!inner(id,category,places,first_seen,last_changed,state,article_count,publisher_count,has_official,saved_stories(story_id),reading(progress))')
     .eq('sources.publisher', publisher).filter('sources.url', f.print ? 'like' : 'not.like', 'print:%').neq('stories.state', 'hidden').order('published_at', { ascending: false }).order('id').range(f.offset, f.offset + f.limit - 1);
   q = f.category ? q.eq('stories.category', f.category) : q.or('category.is.null,category.neq.none', { referencedTable: 'stories' });
   if (f.when === 'today') q = q.gte('published_at', istDay(0).toISOString());
   if (f.when === 'yesterday') q = q.gte('published_at', istDay(1).toISOString()).lt('published_at', istDay(0).toISOString());
   if (f.when === 'week') q = q.gte('published_at', istDay(6).toISOString());
   if (f.edition) q = q.gte('published_at', `${f.edition}T00:00:00+05:30`).lte('published_at', `${f.edition}T23:59:59+05:30`);
-  return (must(await q) as any[]).filter((a) => languageOf(a.headline) === 'en').map((a) => {
+  const { mutes } = await getPrefs();
+  return (must(await q) as any[]).filter((a) => languageOf(a.headline) === 'en' && !isMuted(`${a.headline} ${a.excerpt}`, mutes)).map((a) => {
     const s = a.stories, page = a.article_pages, full = page?.state === 'full';
     return {
       ...s, headline: a.headline, excerpt: languageOf(a.excerpt) === 'en' ? a.excerpt : '', publisher, url: a.url, image_url: page?.image_url ?? a.image_url, words: full ? page.words : 0,
-      first_seen: a.published_at, last_changed: a.published_at, article_count: 1, publisher_count: 1, saved: Array.isArray(s.saved_stories) ? s.saved_stories.length > 0 : !!s.saved_stories, article: a.id, full, printPage: f.print ? a.publisher_section : undefined,
+      first_seen: a.published_at, last_changed: a.published_at, article_count: 1, publisher_count: 1, saved: Array.isArray(s.saved_stories) ? s.saved_stories.length > 0 : !!s.saved_stories, read: progress(s.reading), article: a.id, full, printPage: f.print ? a.publisher_section : undefined,
     };
   });
 }

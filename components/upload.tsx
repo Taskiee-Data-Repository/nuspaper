@@ -2,11 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { editionDates } from '@/app/actions';
 import type { Arrangement, Box, PrintArticle, PrintPage, SectionKey } from '@/lib/print';
 
 type Kept = PrintArticle & { image?: string; chart?: string };
 type Done = { saved: number; pages: number; skipped: string[]; plain: number; unplaced: number; date: string; note: string };
 const NAMES: Record<string, string> = { 'economic-times': 'The Economic Times', mint: 'Mint', 'financial-express': 'Financial Express' };
+const SHORT: Record<string, string> = { 'economic-times': 'Economic Times', mint: 'Mint', 'financial-express': 'Financial Express' };
 const CHOICES: [string, string][] = [['front', 'Front page'], ['economy', 'Economy'], ['business', 'Business'], ['markets', 'Markets'], ['international', 'International'], ['government', 'Government'], ['technology', 'Technology'], ['consumer', 'Consumer']];
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -20,7 +22,10 @@ export function UploadPaper({ paper, name, dates }: { paper: string; name: strin
   return <><button className="btn solid small upload" onClick={() => setOpen(true)}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7 10l5-5 5 5M5 19h14" /></svg>Upload PDF</button>{open && <UploadSheet key={paper} paper={paper} name={name} dates={dates} onClose={() => setOpen(false)} />}</>;
 }
 
-function UploadSheet({ paper, name, dates, onClose }: { paper: string; name: string; dates: string[]; onClose: () => void }) {
+export function UploadSheet({ paper: opened, name: openedName, dates: openedDates, initial, onClose }: { paper: string; name: string; dates: string[]; initial?: File; onClose: () => void }) {
+  const [paper, setPaper] = useState(opened);
+  const [dates, setDates] = useState(openedDates);
+  const name = initial ? SHORT[paper] : openedName;
   const box = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [date, setDate] = useState(today());
@@ -37,10 +42,9 @@ function UploadSheet({ paper, name, dates, onClose }: { paper: string; name: str
   const busy = !!step;
 
   useEffect(() => {
-    box.current?.showModal();
     try { const v = JSON.parse(localStorage.getItem(`nuspaper-sections-${paper}`) ?? 'null'); if (Array.isArray(v) && v.length) setKeep(v.filter((k) => CHOICES.some(([c]) => c === k))); } catch { /* first time */ }
-    return () => { stop.current = true; doc.current?.destroy?.(); };
   }, [paper]);
+  useEffect(() => { box.current?.showModal(); return () => { stop.current = true; doc.current?.destroy?.(); }; }, []);
   useEffect(() => {
     if (!busy) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -50,6 +54,11 @@ function UploadSheet({ paper, name, dates, onClose }: { paper: string; name: str
     (navigator as any).wakeLock?.request('screen').then((l: any) => { lock = l; }).catch(() => {});
     return () => { removeEventListener('beforeunload', ask); lock?.release().catch(() => {}); };
   }, [busy]);
+
+  // A shared or dropped file: open it, and look up which editions of that paper exist.
+  useEffect(() => { if (initial) choose(initial); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial]);
+  useEffect(() => { if (initial) editionDates(paper).then(setDates).catch(() => {}); }, [initial, paper]);
 
   const load = async () => {
     const pdf = await import('pdfjs-dist');
@@ -71,7 +80,7 @@ function UploadSheet({ paper, name, dates, onClose }: { paper: string; name: str
       const printed = editionDate(pages[0]);
       if (printed && printed <= today()) setDate(printed);
       const like = looksLike(pages);
-      if (like && like !== paper) setWarn(`This looks like ${NAMES[like]}, not ${name}. If that is right, close this and open its own section first.`);
+      if (initial) { if (like) setPaper(like); } else if (like && like !== paper) setWarn(`This looks like ${NAMES[like]}, not ${name}. If that is right, close this and open its own section first.`);
       setFile(f);
     } catch (e) {
       const n = (e as Error).name;
@@ -167,7 +176,7 @@ function UploadSheet({ paper, name, dates, onClose }: { paper: string; name: str
   return (
     <dialog ref={box} className="sheet" aria-labelledby="upload-title" onClose={onClose} onCancel={(e) => { if (busy) e.preventDefault(); }} onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="sheet-body">
-        <header><h2 id="upload-title">{done ? 'Your paper is ready' : `Add ${name}`}</h2>{!busy && <button className="close" aria-label="Close" onClick={close}><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}</header>
+        <header><h2 id="upload-title">{done ? 'Your paper is ready' : initial ? 'Add this newspaper' : `Add ${name}`}</h2>{!busy && <button className="close" aria-label="Close" onClick={close}><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}</header>
         {done ? <>
           <p><strong>{done.saved} complete {done.saved === 1 ? 'article' : 'articles'}</strong> from {done.pages} {done.pages === 1 ? 'page' : 'pages'}.</p>
           {(done.plain > 0 || done.unplaced > 60 || done.skipped.length > 0) && <div className="note-box">
@@ -184,6 +193,7 @@ function UploadSheet({ paper, name, dates, onClose }: { paper: string; name: str
             <input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={(e) => choose(e.target.files?.[0])} />
             <strong>{step || file?.name || 'Choose the newspaper PDF'}</strong><span>{file ? 'Choose a different file' : 'Or drop it here'}</span>
           </label>
+          {initial && file && <fieldset className="picks"><legend>Newspaper</legend>{Object.entries(SHORT).map(([k, n]) => <button key={k} type="button" className="chip" aria-pressed={paper === k} onClick={() => setPaper(k)}>{n}</button>)}</fieldset>}
           {warn && <p className="note-box" role="alert">{warn}</p>}
           <label className="stacked">Edition date<input className="field" type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value || today())} /></label>
           {dates.includes(date) && <p className="note-box">You already have this edition. It will be replaced, and stories you bookmarked are kept.</p>}

@@ -4,6 +4,8 @@ import '@fontsource-variable/libre-franklin';
 import '@fontsource-variable/source-serif-4';
 import './globals.css';
 import { Trail } from '@/components/back';
+import { PlayerBar } from '@/components/listen';
+import { Shell } from '@/components/shell';
 import { Nav } from '@/components/client';
 
 export const metadata: Metadata = { title: { default: 'Nuspaper', template: '%s | Nuspaper' }, description: 'A private newspaper: the publisher first, then what it means.', manifest: '/manifest.webmanifest', robots: { index: false, follow: false }, appleWebApp: { capable: true, title: 'Nuspaper' } };
@@ -15,7 +17,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-IN" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: EARLY }} /></head>
-      <body><div className="shell"><Suspense fallback={null}><Trail /></Suspense><Nav />{children}</div></body>
+      <body><div className="shell"><Suspense fallback={null}><Trail /><Nav /></Suspense>{children}<PlayerBar /><Shell /></div></body>
     </html>
   );
 }

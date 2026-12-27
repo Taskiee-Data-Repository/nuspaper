@@ -229,3 +229,20 @@ test('print: columns are kept apart, joined in order, and continue across pages'
   assert.ok(describePage(one).length < 1200);
   assert.equal(arrangeByLayout(one).articles.length, 1);
 });
+
+import { isDue } from '../lib/due.ts';
+import { keyWords } from '../lib/sort.ts';
+test('morning notification: once a day, after the chosen time, never hours late', () => {
+  const at = (t: string) => new Date(`2026-12-28T${t}:00+05:30`);
+  assert.equal(isDue('07:00', null, at('06:59')), false);
+  assert.equal(isDue('07:00', null, at('07:20')), true);
+  assert.equal(isDue('07:00', '2026-12-28', at('07:50')), false);
+  assert.equal(isDue('07:00', '2026-12-27', at('07:20')), true);
+  assert.equal(isDue('07:00', null, at('11:30')), false);
+  assert.equal(isDue('', null, at('07:20')), false);
+});
+test('timeline words: names are told apart from ordinary words', () => {
+  assert.deepEqual(keyWords('Chip design firm Tarang to hire 1,200 engineers in Pune').names, ['Tarang', 'Pune']);
+  assert.ok(keyWords('RBI holds repo rate').names.includes('RBI'));
+  assert.deepEqual(keyWords('Prices ease for a third month').names, []);
+});

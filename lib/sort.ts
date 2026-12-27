@@ -89,3 +89,12 @@ export function sameStory(a: string, b: string, samePublisher = false): boolean 
   const overlap = shared.length / Math.min(ta.size, tb.size);
   return jaccard >= 0.5 || (overlap >= 0.6 && shared.length >= 4 && distinctive.length >= 2);
 }
+
+/** The names and telling words of a headline, used to follow one matter over several days. */
+export function keyWords(headline: string): { names: string[]; words: string[] } {
+  const words = [...tokens(headline)].filter((w) => w.length > 2 && !/^[\d.]+$/.test(w));
+  const parts = headline.replace(/[’']s\b/g, '').match(/[A-Za-z][\w&-]*/g) ?? [];
+  // The first word is capitalised anyway, so it counts as a name only when it looks like one.
+  const names = parts.filter((w, i) => (/^[A-Z]{2,}\d*$/.test(w) || (i > 0 && /^[A-Z][a-z]/.test(w)) || (i === 0 && /^[A-Z][a-z]/.test(w) && /^[A-Z]/.test(parts[1] ?? ''))) && !STOP.has(w.toLowerCase()) && !['India', 'Indian', 'US', 'UK', 'CEO', 'CFO', 'FY', 'Rs', 'IPO', 'GDP', 'AI'].includes(w));
+  return { names: [...new Set(names)], words };
+}

@@ -2,15 +2,18 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NoteTool, OurVersion, ReadTracker, StoryAsk, StoryTabs, type Tab } from '@/components/client';
 import { Listen } from '@/components/listen';
+import { Highlights } from '@/components/marks';
+import { MoreMenu, NextStory } from '@/components/reader';
 import { BackButton } from '@/components/back';
 import { Photo } from '@/components/photo';
 import { SaveButton } from '@/components/save';
 import { Blocks, StoryItem } from '@/components/ui';
 import { categoryBySlug } from '@/lib/categories';
-import { relatedStories, type StoryReport } from '@/lib/data';
+import { relatedStories, storyTimeline, type StoryReport } from '@/lib/data';
 import { longDate, plural, readTime, when } from '@/lib/format';
 import { LANGUAGES } from '@/lib/page';
 import { loadStory } from '@/lib/story';
+import { keyWords } from '@/lib/sort';
 import { requireOwner } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +40,11 @@ export default async function Story({ params, searchParams }: Props) {
   const { tab: t, a } = await searchParams;
   const start: Tab = t === 'newsly' || t === 'nuspaper' ? 'nuspaper' : 'original';
   const { story, reports, lead, complete, row, needsWriting } = await loadStory(id);
-  const related = await relatedStories(await requireOwner(), { id, headline: story.headline, category: story.category });
+  const db = await requireOwner();
+  const [line, near] = await Promise.all([storyTimeline(db, { id, headline: story.headline }), relatedStories(db, { id, headline: story.headline, category: story.category })]);
+  const timeline = line.length > 1 ? line : [];
+  const related = near.filter((s) => !timeline.some((t) => t.id === s.id));
+  const quotes = ((story.notes ?? []) as { quote: string | null }[]).flatMap((n) => (n.quote ? [n.quote] : []));
   const cat = categoryBySlug(story.category);
   const shown = reports.find((r) => r.id === a) ?? lead;
   const photo = shown.image ?? reports.find((r) => r.image);
@@ -55,7 +62,7 @@ export default async function Story({ params, searchParams }: Props) {
   return (
     <main className="page reading">
       <ReadTracker id={id} />
-      <header className="story-top"><BackButton fallback="/" /><div><Listen /><SaveButton id={id} saved={saved} /></div></header>
+      <header className="story-top"><BackButton fallback="/" /><div><Listen id={id} headline={shown.headline} /><SaveButton id={id} saved={saved} /><MoreMenu id={id} headline={shown.headline} publisher={shown.publisher} url={isPrint(shown) ? null : shown.url} topics={keyWords(shown.headline).names.slice(0, 4)} /></div></header>
       {image && <Photo src={image} alt={shown.caption ?? ''} credit={credit} eager className="cover" />}
       <div className="heading">
         {cat && <Link className="section-name" href={`/?category=${cat.slug}`}>{cat.name}</Link>}
@@ -69,6 +76,9 @@ export default async function Story({ params, searchParams }: Props) {
             <OurVersion a={row.payload} storyId={id} />
           </>} />
       ) : original}
+      <Highlights storyId={id} quotes={quotes} />
+      <NextStory id={id} fallback={related[0] ? { id: related[0].id, headline: related[0].headline, image: related[0].image_url } : null} />
+      {timeline.length > 0 && <section className="desk timeline"><h2>How this developed</h2><ol>{[...timeline, { id, headline: story.headline, last_changed: story.last_changed, publisher: '' }].sort((a, b) => (a.last_changed < b.last_changed ? 1 : -1)).map((s) => <li key={s.id} aria-current={s.id === id ? 'true' : undefined}><span className="quiet">{when(s.last_changed)}{s.publisher && `, ${s.publisher}`}</span>{s.id === id ? <strong>{s.headline}</strong> : <Link href={`/story/${s.id}`}>{s.headline}</Link>}</li>)}</ol></section>}
       <StoryAsk id={id} />
       <NoteTool storyId={id} />
       {related.length > 0 && <section className="desk"><h2>Read next</h2><div className="desk-grid n4">{related.map((s) => <StoryItem key={s.id} s={s} />)}</div></section>}

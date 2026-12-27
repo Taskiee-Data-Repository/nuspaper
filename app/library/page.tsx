@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { deleteCollection, deleteNote } from '@/app/actions';
+import { PlayAll } from '@/components/listen';
 import { Photo } from '@/components/photo';
 import { SaveButton } from '@/components/save';
 import { Page } from '@/components/ui';
@@ -9,6 +10,7 @@ import { must, requireOwner } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Library' };
+const NoteExport = ({ c }: { c?: string }) => <div className="chips"><a className="btn small" href={`/api/export/notes${c ? `?c=${c}` : ''}`} download>Notes as Word</a><Link className="btn small" href={`/library/print${c ? `?c=${c}` : ''}`}>Notes as PDF</Link></div>;
 export default async function Library({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
   const { c } = await searchParams;
   const db = await requireOwner();
@@ -30,12 +32,12 @@ export default async function Library({ searchParams }: { searchParams: Promise<
           {collections.length ? <div className="tiles">{collections.map((x) => <Link key={x.id} className="book" href={chosen?.id === x.id ? '/library' : `/library?c=${x.id}`} aria-current={chosen?.id === x.id ? 'true' : undefined}>{x.name}<small>{plural(x.stories, 'story', 'stories')}</small></Link>)}</div>
             : <p className="quiet">You have no collections yet. Tap the bookmark on any story and name your first one.</p>}
         </section>
-        {(shown.length > 0 || chosen) && <section><h2 className="section-title">{chosen ? chosen.name : 'All saved stories'}</h2>
+        {(shown.length > 0 || chosen) && <section><div className="with-tools"><h2 className="section-title">{chosen ? chosen.name : 'All saved stories'}</h2><div className="chips"><PlayAll stories={shown.map((s) => ({ id: s.story_id, headline: s.stories?.title ?? s.stories?.headline ?? '' }))} />{chosen && <NoteExport c={chosen.id} />}</div></div>
           {shown.map((s) => <div key={s.story_id} className="row saved-row"><Link className="grow" href={`/story/${s.story_id}`}><strong>{s.stories?.title ?? s.stories?.headline}</strong><span className="quiet">{collections.find((x) => x.id === s.collection_id)?.name ?? 'No collection'}, saved {when(s.saved_at).toLowerCase()}</span></Link>{s.stories?.image_url && <Photo src={s.stories.image_url} className="thumb" />}<SaveButton id={s.story_id} saved /></div>)}
           {!shown.length && <p className="quiet">Nothing in this collection yet.</p>}
           {chosen && <form action={deleteCollection} style={{ marginTop: 14 }}><input type="hidden" name="id" value={chosen.id} /><button className="btn small">Delete this collection</button><p className="quiet" style={{ marginTop: 6 }}>Its stories stay saved.</p></form>}
         </section>}
-        <section><h2 className="section-title">Highlights and notes</h2>
+        <section><div className="with-tools"><h2 className="section-title">Highlights and notes</h2>{noteList.length > 0 && <NoteExport />}</div>
           {noteList.length ? noteList.map((n) => <div key={n.id} className="block" style={{ marginBottom: 14 }}>{n.quote && <p className="serif"><mark>{n.quote}</mark></p>}{n.note && <p style={{ whiteSpace: 'pre-line' }}><b>My note:</b> {n.note}</p>}<div className="meta"><Link href={`/story/${n.story_id}`}>{n.stories?.headline}</Link><span>{when(n.created_at)}</span><form action={deleteNote}><input type="hidden" name="id" value={n.id} /><button className="cite" style={{ verticalAlign: 'baseline' }}>Delete</button></form></div></div>) : <p className="quiet">Select words in an article to highlight them. Notes are never sent to an AI.</p>}
         </section>
       </div>

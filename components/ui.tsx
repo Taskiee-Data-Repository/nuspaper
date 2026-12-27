@@ -6,6 +6,7 @@ import { plural, readTime, sourceLabel, when } from '@/lib/format';
 import type { Block } from '@/lib/page';
 import { Photo } from './photo';
 import { SaveButton } from './save';
+import { NewDot } from './shell';
 
 export function Icon({ d, size = 20 }: { d: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
@@ -24,15 +25,15 @@ export const BackLink = ({ href, label = 'Back' }: { href: string; label?: strin
 
 const isUpdated = (s: StoryCard) => s.article_count > 1 && Date.parse(s.last_changed) - Date.parse(s.first_seen) > 10 * 60000 && Date.now() - Date.parse(s.last_changed) < 24 * 3600e3;
 const Byline = ({ s }: { s: StoryCard }) => (
-  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{s.printPage ?? when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}{s.printPage && <span>{s.words.toLocaleString('en-IN')} words</span>}{s.article && !s.full && <span>Summary only</span>}</span>
+  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{s.printPage ?? when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}{s.read >= 90 ? <span className="read-mark">Read</span> : s.read >= 15 ? <span className="read-mark">{s.read}% read</span> : <NewDot at={s.first_seen} />}{s.printPage && <span>{s.words.toLocaleString('en-IN')} words</span>}{s.article && !s.full && <span>Summary only</span>}</span>
 );
 
 /** hero: the lead of the page. tile: photo above the headline. row: headline with a small photo beside it. */
-export function StoryItem({ s, kind = 'row', section = true }: { s: StoryCard; kind?: 'hero' | 'tile' | 'row'; section?: boolean }) {
+export function StoryItem({ s, kind = 'row', section = true, points }: { s: StoryCard; kind?: 'hero' | 'tile' | 'row'; section?: boolean; points?: string[] }) {
   const H = kind === 'hero' ? 'h2' : 'h3';
   const cat = categoryBySlug(s.category)?.short;
   return (
-    <article className={`story ${kind}`}>
+    <article className={`story ${kind}${s.read >= 15 ? ' is-read' : ''}`} data-points={points && points.length > 1 ? JSON.stringify(points.slice(0, 3)) : undefined}>
       <Link href={`/story/${s.id}${s.article ? `?a=${s.article}` : ''}`} className="story-main">
         {s.image_url && <Photo src={s.image_url} eager={kind === 'hero'} className={kind === 'row' ? 'thumb' : 'wide'} />}
         <span className="story-text">

@@ -27,6 +27,9 @@ function restore(y: number) {
   requestAnimationFrame(tick);
 }
 
+/** The next page takes the place of this one, so Back still leads to the list. */
+export const replaceTrail = () => write(read().slice(0, -1));
+
 /** Remembers the pages opened in this tab, so Back knows whether there is one to return to. */
 export function Trail() {
   const path = usePathname();

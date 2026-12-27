@@ -9,7 +9,7 @@ import type { AnalysisRow } from './types';
 export async function loadStory(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const db = await requireOwner();
-  const { data: story } = await db.from('stories').select('id,headline,title,state,lead_id,words,last_changed,category,category_by,has_official,publisher_count,article_count,saved_stories(story_id)').eq('id', id).maybeSingle();
+  const { data: story } = await db.from('stories').select('id,headline,title,state,lead_id,words,last_changed,category,category_by,has_official,publisher_count,article_count,saved_stories(story_id),notes(quote,note,created_at)').eq('id', id).maybeSingle();
   if (!story) notFound();
   let state = story.state as string;
   if (state === 'waiting') { await readStoryNow(id); state = (await db.from('stories').select('state').eq('id', id).single()).data?.state ?? state; }
