@@ -168,6 +168,8 @@ export function StoryTabs({ id, start, original, ours, needsWriting }: { id: str
   const bar = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const wrote = useRef(false);
+  // Coming back from another page, the address knows which version was open.
+  useEffect(() => { if (new URLSearchParams(location.search).get('tab') === 'nuspaper') setTab('nuspaper'); }, []);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const write = useCallback(async () => {
     setError('');

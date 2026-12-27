@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NoteTool, OurVersion, ReadTracker, StoryAsk, StoryTabs, type Tab } from '@/components/client';
 import { Listen } from '@/components/listen';
+import { BackButton } from '@/components/back';
 import { Photo } from '@/components/photo';
 import { SaveButton } from '@/components/save';
-import { BackLink, Blocks, StoryItem } from '@/components/ui';
+import { Blocks, StoryItem } from '@/components/ui';
 import { categoryBySlug } from '@/lib/categories';
 import { relatedStories, type StoryReport } from '@/lib/data';
 import { plural, readTime, when } from '@/lib/format';
@@ -53,7 +54,7 @@ export default async function Story({ params, searchParams }: Props) {
   return (
     <main className="page reading">
       <ReadTracker id={id} />
-      <header className="story-top"><BackLink href="/" label="Back to the front page" /><div><Listen /><SaveButton id={id} saved={saved} /></div></header>
+      <header className="story-top"><BackButton fallback="/" /><div><Listen /><SaveButton id={id} saved={saved} /></div></header>
       {image && <Photo src={image} alt={shown.caption ?? ''} credit={credit} eager className="cover" />}
       <div className="heading">
         {cat && <Link className="section-name" href={`/?category=${cat.slug}`}>{cat.name}</Link>}

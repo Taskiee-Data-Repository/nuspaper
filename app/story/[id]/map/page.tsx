@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { BackLink } from '@/components/ui';
+import { BackButton } from '@/components/back';
 import { loadStory } from '@/lib/story';
 import type { Effect } from '@/lib/types';
 
@@ -25,7 +25,7 @@ export default async function ImpactMap({ params }: { params: Promise<{ id: stri
   const stated = map.effects.some((e) => e.kind === 'stated');
   return (
     <main className="page">
-      <header className="top" style={{ justifyContent: 'flex-start', gap: 4, padding: '10px 0 8px' }}><BackLink href={`/story/${id}?tab=nuspaper`} label="Back to the story" /><h1 className="title" style={{ fontSize: '1.4rem' }}>Impact map</h1></header>
+      <header className="top" style={{ justifyContent: 'flex-start', gap: 4, padding: '10px 0 8px' }}><BackButton fallback={`/story/${id}?tab=nuspaper`} /><h1 className="title" style={{ fontSize: '1.4rem' }}>Impact map</h1></header>
       <p className="serif" style={{ marginBottom: 16 }}>{map.fromPublisher ? 'Solid boxes follow the publisher’s own framework. ' : stated ? 'Solid boxes are effects the source states. ' : 'The source states no effects of its own. '}Dashed boxes are possible effects added by Nuspaper.</p>
       <div className="map-root">{map.root}</div>
       <div className={`branches${roots.length === 1 ? ' one' : ''}`}>{roots.map((e) => <div key={e.id}><Branch e={e} all={map.effects} /></div>)}</div>
