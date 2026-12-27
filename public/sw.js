@@ -1,5 +1,5 @@
 // Keeps pages you have opened readable offline. Always tries the network first.
-const NAME = 'newsly-v1';
+const NAME = 'nuspaper-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== NAME).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
@@ -12,5 +12,5 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(fetch(r).then((res) => {
     if (res.ok && !res.redirected) { const c = res.clone(); e.waitUntil(caches.open(NAME).then(async (x) => { await x.put(r, c); const keys = (await x.keys()).filter((k) => !new URL(k.url).pathname.startsWith('/_next/')); for (const k of keys.slice(0, Math.max(0, keys.length - 60))) await x.delete(k); })); }
     return res;
-  }).catch(async () => (await caches.match(r)) || (await caches.match('/')) || new Response('<h1>You are offline</h1><p>Open Newsly once online to save pages.</p>', { headers: { 'Content-Type': 'text/html' } })));
+  }).catch(async () => (await caches.match(r)) || (await caches.match('/')) || new Response('<h1>You are offline</h1><p>Open Nuspaper once online to save pages.</p>', { headers: { 'Content-Type': 'text/html' } })));
 });

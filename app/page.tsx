@@ -1,16 +1,26 @@
 import Link from 'next/link';
-import { CollectButton } from '@/components/client';
-import { StoryList } from '@/components/ui';
-import { usageToday } from '@/lib/ai';
-import { categoryBySlug, PLACES } from '@/lib/categories';
-import { lastCollect, listStories } from '@/lib/data';
+import { CollectButton, PrepareStatus } from '@/components/client';
+import { Icon, StoryItem, StoryList } from '@/components/ui';
+import { CATEGORIES, categoryBySlug, PLACES } from '@/lib/categories';
+import { briefPoints, countWaiting, lastCollect, listStories, type StoryCard } from '@/lib/data';
 import { longDate, when } from '@/lib/format';
+import { score } from '@/lib/prepare';
 import { requireOwner } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
-const TIMES = [['', 'Latest'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week']];
+const TIMES = [['', 'Front page'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['week', 'This week']];
 const SIZE = 30;
+
+/** Top stories come from the last day by a fixed rule, and older ones fill any gap. */
+function pickTop(all: StoryCard[]) {
+  const day = all.filter((s) => Date.now() - Date.parse(s.last_changed) < 24 * 3600e3);
+  const ranked = [...(day.length >= 5 ? day : all)].sort((a, b) => score(b) - score(a) || (a.last_changed < b.last_changed ? 1 : -1));
+  const lead = ranked.find((s) => s.image_url) ?? ranked[0];
+  const top = [lead];
+  for (const s of ranked) if (top.length < 5 && !top.includes(s) && top.filter((t) => t.category === s.category).length < 2) top.push(s);
+  return top.filter(Boolean);
+}
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ when?: string; category?: string; place?: string; page?: string }> }) {
   const p = await searchParams;
@@ -18,26 +28,62 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ w
   const cat = categoryBySlug(p.category);
   const place = PLACES.includes(p.place ?? '') ? p.place : undefined;
   const page = Math.max(0, Math.min(50, Number(p.page) || 0));
-  const [stories, usage, last] = await Promise.all([listStories(db, { when: p.when, category: cat?.slug, place, limit: SIZE + 1, offset: page * SIZE }), usageToday(), lastCollect()]);
+  const front = !p.when && !cat && !place && page === 0;
+  const [stories, last, waiting, more] = await Promise.all([
+    listStories(db, front ? { sinceHours: 72, limit: 160 } : { when: p.when, category: cat?.slug, place, limit: SIZE + 1, offset: page * SIZE }),
+    lastCollect(), countWaiting(db), front ? listStories(db, { state: 'headline', sinceHours: 24, limit: 14 }) : [],
+  ]);
   const link = (o: Record<string, string>) => { const q = new URLSearchParams(Object.entries({ when: p.when ?? '', category: cat?.slug ?? '', place: place ?? '', ...o }).filter(([, v]) => v)); return q.size ? `/?${q}` : '/'; };
-  const part = Math.round((usage.deep.left / Math.max(usage.limits.deep, 1)) * 503) / 10;
+  const top = front ? pickTop(stories) : [];
+  const brief = front && stories.length ? await briefPoints(db, [...top, ...stories.filter((s) => !top.includes(s))].slice(0, 60)) : [];
+  const rest = stories.filter((s) => !top.includes(s));
+  const sections = CATEGORIES.map((c) => { const list = rest.filter((s) => s.category === c.slug); const first = list.find((s) => s.image_url); return { c, list: (first ? [first, ...list.filter((s) => s !== first)] : list).slice(0, 4) }; }).filter((x) => x.list.length).sort((a, b) => b.list.length - a.list.length);
+
   return (
-    <main className="page">
-      <header className="top">
-        <div><h1 className="title">{cat?.short ?? place ?? 'Newsly'}</h1><div className="quiet">{longDate()}</div></div>
-        <Link href="/usage" className="meter-pill"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--track)" strokeWidth="3" /><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray={`${part} 50.3`} transform="rotate(-90 10 10)" /></svg>{usage.deep.left} deep reads left</Link>
+    <main className="page front">
+      <header className="nameplate">
+        <h1>{cat?.name ?? place ?? 'Nuspaper'}</h1>
+        <div><span>{longDate()}</span>{last && <span className="quiet">Updated {when(last.at).toLowerCase()}</span>}</div>
       </header>
-      <nav className="tabs" aria-label="Time">{TIMES.map(([v, n]) => <Link key={n} href={link({ when: v, page: '' })} aria-current={(p.when ?? '') === v ? 'page' : undefined}>{n}</Link>)}</nav>
-      <p className="quiet" style={{ padding: '10px 0 0' }}>{cat ? `${cat.name}: ${cat.covers}. ` : ''}Headlines and summaries are the publishers’ own words.{(cat || place) && <> <Link href="/">Show all news</Link></>}</p>
-      {stories.length ? <StoryList stories={stories.slice(0, SIZE)} lead={page === 0} /> : (
-        <div className="empty"><p>{last ? 'No stories here yet for this filter.' : 'Your newspaper is empty. Collect the first edition to begin.'}</p><CollectButton solid /></div>
-      )}
-      <div className="pair" style={{ marginTop: 12 }}>
-        {page > 0 ? <Link className="btn small" href={link({ page: String(page - 1) })}>Newer</Link> : <span />}
-        {stories.length > SIZE && <Link className="btn small" href={link({ page: String(page + 1) })}>Older</Link>}
-      </div>
-      {last && <p className="quiet" style={{ marginTop: 16 }}>Last collected {when(last.at)}. {last.feedsFailed.length > 0 && <Link href="/usage#feeds">{last.feedsFailed.length} feeds were not reached</Link>}</p>}
+      <nav className="strip" aria-label="Sections">
+        {TIMES.map(([v, n]) => <Link key={n} href={link({ when: v, page: '', category: v ? cat?.slug ?? '' : '', place: v ? place ?? '' : '' })} aria-current={(v ? p.when === v : front) ? 'page' : undefined}>{n}</Link>)}
+        {CATEGORIES.map((c) => <Link key={c.slug} href={link({ category: c.slug, page: '' })} aria-current={cat?.slug === c.slug ? 'page' : undefined}>{c.short}</Link>)}
+      </nav>
+      <PrepareStatus waiting={waiting} start={front && waiting > 0 && !stories.length} />
+
+      {!stories.length && !(waiting && front) && <div className="empty"><h2 className="title">{last ? 'Nothing here yet' : 'Your first edition'}</h2><p>{last ? 'No complete stories match this view. Try another section, or collect the latest news.' : 'Collect today’s news to fill the front page with complete articles and photos.'}</p><CollectButton solid /></div>}
+
+      {front && top.length > 0 && <>
+        <section className="top-stories" aria-label="Top stories">
+          <StoryItem s={top[0]} kind="hero" />
+          <div className="beside">{top.slice(1).map((s) => <StoryItem key={s.id} s={s} />)}</div>
+        </section>
+        {brief.length > 1 && (
+          <section className="brief">
+            <div className="brief-head"><h2>The day in brief</h2><Link href="/briefing" className="listen"><Icon d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H4zM17 14h3v6h-3z" size={18} />Hear the briefing</Link></div>
+            <ul>{brief.slice(0, 6).map((b) => <li key={b.id}><Link href={`/story/${b.id}?tab=nuspaper`}>{b.text}</Link></li>)}</ul>
+            <p>Written by AI from the full reports, with every figure checked against its source.</p>
+          </section>
+        )}
+        {sections.map(({ c, list }) => (
+          <section key={c.slug} className="desk">
+            <h2><Link href={`/?category=${c.slug}`}>{c.name}</Link></h2>
+            <div className={`desk-grid n${list.length}`}>{list.map((s, i) => <StoryItem key={s.id} s={s} kind={i === 0 && s.image_url ? 'tile' : 'row'} section={false} />)}</div>
+          </section>
+        ))}
+        {more.length > 0 && <details className="elsewhere"><summary>{more.length} more headlines without a full article</summary><p className="quiet">These publishers do not let other apps show the complete story, so each link opens their own site.</p>{more.map((s) => <a key={s.id} className="row" href={s.url} target="_blank" rel="noopener noreferrer"><span className="grow"><strong>{s.headline}</strong><span className="quiet">{s.publisher}, {when(s.last_changed).toLowerCase()}</span></span></a>)}</details>}
+      </>}
+
+      {!front && stories.length > 0 && <>
+        {cat && <p className="quiet" style={{ marginBottom: 14 }}>{cat.covers[0].toUpperCase() + cat.covers.slice(1)}</p>}
+        <StoryList stories={stories.slice(0, SIZE)} lead={page === 0} />
+        <div className="pair" style={{ marginTop: 16 }}>
+          {page > 0 ? <Link className="btn small" href={link({ page: String(page - 1) })}>Newer</Link> : <span />}
+          {stories.length > SIZE && <Link className="btn small" href={link({ page: String(page + 1) })}>Older</Link>}
+        </div>
+      </>}
+
+      {stories.length > 0 && <footer className="foot"><CollectButton /><p className="quiet">Top stories follow a fixed rule: most publishers first, then official sources and photos. <Link href="/usage">Usage, feeds and settings</Link>{last && last.feedsFailed.length > 0 && <>. <Link href="/usage#feeds">{last.feedsFailed.length} feeds were not reached</Link></>}</p></footer>}
     </main>
   );
 }
-

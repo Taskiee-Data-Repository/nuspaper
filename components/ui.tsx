@@ -2,8 +2,10 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { categoryBySlug } from '@/lib/categories';
 import type { StoryCard } from '@/lib/data';
-import { plural, sourceLabel, when } from '@/lib/format';
+import { plural, readTime, sourceLabel, when } from '@/lib/format';
+import type { Block } from '@/lib/page';
 import { SaveButton } from './client';
+import { Photo } from './photo';
 
 export function Icon({ d, size = 20 }: { d: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
@@ -20,21 +22,52 @@ export const BackLink = ({ href, label = 'Back' }: { href: string; label?: strin
   <Link href={href} className="back" aria-label={label}><Icon d="M15 5l-7 7 7 7" size={22} /></Link>
 );
 
-export function StoryItem({ s, lead }: { s: StoryCard; lead?: boolean }) {
-  const updated = s.article_count > 1 && Date.parse(s.last_changed) - Date.parse(s.first_seen) > 10 * 60000 && Date.now() - Date.parse(s.last_changed) < 24 * 3600e3;
-  const H = lead ? 'h2' : 'h3';
+const isUpdated = (s: StoryCard) => s.article_count > 1 && Date.parse(s.last_changed) - Date.parse(s.first_seen) > 10 * 60000 && Date.now() - Date.parse(s.last_changed) < 24 * 3600e3;
+const Byline = ({ s }: { s: StoryCard }) => (
+  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}</span>
+);
+
+/** hero: the lead of the page. tile: photo above the headline. row: headline with a small photo beside it. */
+export function StoryItem({ s, kind = 'row', section = true }: { s: StoryCard; kind?: 'hero' | 'tile' | 'row'; section?: boolean }) {
+  const H = kind === 'hero' ? 'h2' : 'h3';
+  const cat = categoryBySlug(s.category)?.short;
   return (
-    <article className={`card${lead ? ' lead' : ''}`}>
-      <Link href={`/story/${s.id}`} className="card-main">
-        <span className="meta">{updated && <span className="badge">New report</span>}<span>{categoryBySlug(s.category)?.short ?? 'Unsorted'}, {when(s.last_changed)}</span></span>
-        <H>{s.headline}</H>
-        {s.excerpt && <p className="excerpt">{s.excerpt}</p>}
-        <span className="meta"><b>{s.publisher}</b>{s.article_count > 1 && <span>and {plural(s.article_count - 1, 'other report')}</span>}<span className="src">{sourceLabel(s)}</span></span>
+    <article className={`story ${kind}`}>
+      <Link href={`/story/${s.id}`} className="story-main">
+        {s.image_url && <Photo src={s.image_url} eager={kind === 'hero'} className={kind === 'row' ? 'thumb' : 'wide'} />}
+        <span className="story-text">
+          {(section || isUpdated(s)) && <span className="section-name">{section && cat}{isUpdated(s) && <span className="badge">New report</span>}</span>}
+          <H>{s.headline}</H>
+          {kind !== 'row' && s.excerpt && <span className="excerpt">{s.excerpt}</span>}
+          <Byline s={s} />
+        </span>
       </Link>
       <SaveButton id={s.id} saved={s.saved} />
     </article>
   );
 }
+/** A lead story followed by the rest, laid out in columns on a wide screen. */
 export const StoryList = ({ stories, lead }: { stories: StoryCard[]; lead?: boolean }) => (
-  <div className="cards">{stories.map((s, i) => <StoryItem key={s.id} s={s} lead={lead && i === 0} />)}</div>
+  <div className="story-list">{stories.map((s, i) => <StoryItem key={s.id} s={s} kind={lead && i === 0 ? 'hero' : 'row'} />)}</div>
 );
+export const SourceLine = ({ s }: { s: Parameters<typeof sourceLabel>[0] }) => <>{sourceLabel(s)}</>;
+
+/** The publisher's article, block by block, exactly as published. */
+export function Blocks({ blocks }: { blocks: Block[] }) {
+  const out: ReactNode[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.t === 'p') out.push(<p key={i}>{b.x}</p>);
+    else if (b.t === 'h') out.push(<h2 key={i}>{b.x}</h2>);
+    else if (b.t === 'q') out.push(<blockquote key={i}>{b.x}</blockquote>);
+    else if (b.t === 'img') out.push(<Photo key={i} src={b.s} alt={b.c ?? ''} credit={b.c} className="inline" />);
+    else if (b.t === 'table') out.push(<div key={i} className="table" tabIndex={0} role="region" aria-label="Table"><table><tbody>{b.r.map((r, n) => <tr key={n}>{r.map((c, m) => (n === 0 ? <th key={m} scope="col">{c}</th> : <td key={m}>{c}</td>))}</tr>)}</tbody></table></div>);
+    else {
+      const items: string[] = [];
+      const at = i;
+      for (let n = i; n < blocks.length; n++) { const x = blocks[n]; if (x.t !== 'li') break; items.push(x.x); i = n; }
+      out.push(<ul key={at}>{items.map((x, n) => <li key={n}>{x}</li>)}</ul>);
+    }
+  }
+  return <>{out}</>;
+}

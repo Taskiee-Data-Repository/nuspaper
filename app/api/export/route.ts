@@ -13,5 +13,5 @@ export async function GET() {
     db.from('questions').select('question,mode,answer,created_at'), db.from('settings').select('*'),
   ]);
   const file = { made_at: new Date().toISOString(), saved: must<unknown>(saved), notes: must<unknown>(notes), collections: must<unknown>(collections), follows: must<unknown>(follows), analyses: must<unknown>(analyses), questions: must<unknown>(questions), settings: must<unknown>(settings) };
-  return new Response(JSON.stringify(file, null, 2), { headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="newsly-backup-${file.made_at.slice(0, 10)}.json"`, 'Cache-Control': 'no-store' } });
+  return new Response(JSON.stringify(file, null, 2), { headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="nuspaper-backup-${file.made_at.slice(0, 10)}.json"`, 'Cache-Control': 'no-store' } });
 }

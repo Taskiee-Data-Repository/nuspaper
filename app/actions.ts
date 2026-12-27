@@ -3,9 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AiError, DEFAULT_LIMITS } from '@/lib/ai';
-import { analyse, answerQuestion, compare, storyFingerprint } from '@/lib/analysis';
+import { answerQuestion } from '@/lib/analysis';
 import { collectNews } from '@/lib/collect';
-import { storyReports } from '@/lib/data';
 import { adminDb, must, requireOwner, userDb } from '@/lib/supabase';
 import type { Answer } from '@/lib/types';
 
@@ -33,48 +32,6 @@ export async function collectNow(): Promise<Result> {
     if (r.note) return { ok: true, message: r.note };
     return { ok: true, message: `${r.added} new, ${r.feedsOk} feeds read${r.feedsFailed.length ? `, ${r.feedsFailed.length} not reached` : ''}` };
   } catch (e) { return { ok: false, message: `News could not be collected: ${(e as Error).message}` }; }
-}
-
-export async function makeAnalysis(storyId: string): Promise<Result> {
-  await requireOwner();
-  const story = id(storyId);
-  const db = adminDb();
-  const reports = await storyReports(db, story);
-  if (!reports.length) return { ok: false, message: 'This story has no stored article.' };
-  const print = storyFingerprint(reports);
-  const key = { story_id: story, source_fingerprint: print };
-  const now = new Date().toISOString();
-  const { data: row } = await db.from('analyses').select('id,status,started_at').match(key).maybeSingle();
-  if (row && (row.status === 'unreviewed' || row.status === 'approved')) return { ok: true };
-  if (row?.status === 'working' && Date.now() - Date.parse(row.started_at) < 4 * 60000) return { ok: false, message: 'This story is already being analysed. Try again in a minute.' };
-  if (row) await db.from('analyses').update({ status: 'working', started_at: now, comparison: null, reviewed_at: null }).eq('id', row.id);
-  else {
-    const { error } = await db.from('analyses').insert({ ...key, status: 'working', started_at: now });
-    if (error) return { ok: false, message: 'This story is already being analysed. Try again in a minute.' };
-  }
-  try {
-    const { data: s } = await db.from('stories').select('category').eq('id', story).single();
-    const { value, provider, model } = await analyse(reports, s?.category ?? null);
-    must(await db.from('analyses').update({ status: 'unreviewed', payload: value, provider, model }).match(key));
-    try { must(await db.from('analyses').update({ comparison: await compare(value) }).match(key)); } catch { /* Compare offers a retry */ }
-    revalidatePath(`/story/${story}`);
-    return { ok: true };
-  } catch (e) {
-    await db.from('analyses').delete().match(key);
-    return { ok: false, message: e instanceof AiError ? `${e.message} The original article is still here to read.` : 'The analysis could not be made. Please try again.' };
-  }
-}
-
-export async function runComparison(analysisId: string): Promise<Result> {
-  await requireOwner();
-  const db = adminDb();
-  const { data } = await db.from('analyses').select('id,story_id,payload').eq('id', id(analysisId)).single();
-  if (!data) return { ok: false, message: 'That analysis no longer exists.' };
-  try {
-    must(await db.from('analyses').update({ comparison: await compare(data.payload) }).eq('id', data.id));
-    revalidatePath(`/story/${data.story_id}`);
-    return { ok: true };
-  } catch (e) { return { ok: false, message: (e as Error).message }; }
 }
 
 export async function review(analysisId: string, decision: 'approved' | 'removed' | 'unreviewed'): Promise<Result> {

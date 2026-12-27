@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { follow, unfollow } from '@/app/actions';
+import { Photo } from '@/components/photo';
 import { BackLink, Icon, Page, StoryList } from '@/components/ui';
 import { CATEGORIES, PLACES } from '@/lib/categories';
-import { listStories, orTerms, searchStories } from '@/lib/data';
+import { categoryPhotos, listStories, orTerms, searchStories } from '@/lib/data';
 import { plural } from '@/lib/format';
 import { must, requireOwner } from '@/lib/supabase';
 
@@ -36,6 +37,7 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
       </Page>
     );
   }
+  const photos = await categoryPhotos(db);
   const fresh = await Promise.all(follows.slice(0, 20).map(async (f) => (await listStories(db, { ids: await searchStories(db, orTerms(f.terms), 30), limit: 30 }))));
   return (
     <Page title="Explore">
@@ -53,7 +55,7 @@ export default async function Explore({ searchParams }: { searchParams: Promise<
             </form>
           </details>
         </section>
-        <section><h2 className="section-title">Categories</h2><div className="tiles">{CATEGORIES.map((c) => <Link key={c.slug} className="tile" href={`/?category=${c.slug}`}><Icon d={c.icon} />{c.short}</Link>)}</div></section>
+        <section><h2 className="section-title">Categories</h2><div className="tiles">{CATEGORIES.map((c) => <Link key={c.slug} className="cat-tile" href={`/?category=${c.slug}`}>{photos[c.slug] && <Photo src={photos[c.slug]} />}<span><Icon d={c.icon} />{c.short}</span></Link>)}</div></section>
         <section><h2 className="section-title">Places</h2><div className="chips">{PLACES.map((x) => <Link key={x} className="chip" href={`/?place=${encodeURIComponent(x)}`}>{x}</Link>)}</div></section>
       </div>
     </Page>

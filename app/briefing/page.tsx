@@ -23,8 +23,8 @@ export default async function BriefingPage() {
   return (
     <div data-theme="dark" className="dark-page">
       <Page title="Daily briefing" sub={`${longDate()}. ${plural(picked.length, 'story', 'stories')}`}>
-        {picked.length ? <Briefing items={picked.map((s) => ({ id: s.id, headline: s.headline, excerpt: s.excerpt.length >= 420 ? s.excerpt.replace(/\s+\S*$/, '') : s.excerpt, publisher: s.publisher, category: name(s.category) }))} /> : <div className="empty"><p>There is no news from the last 24 hours yet.</p><CollectButton solid /></div>}
-        <p className="quiet" style={{ marginTop: 20 }}>Chosen by a fixed rule: stories with the most publishers first, then official sources, at most two per category. Headlines and text are the publishers’ own.</p>
+        {picked.length ? <Briefing items={picked.map((s) => ({ id: s.id, headline: s.headline, excerpt: s.excerpt.length >= 420 ? s.excerpt.replace(/\s+\S*$/, '') : s.excerpt, publisher: s.publisher, category: name(s.category), image: s.image_url }))} /> : <div className="empty"><p>There is no news from the last 24 hours yet.</p><CollectButton solid /></div>}
+        <p className="quiet" style={{ marginTop: 20 }}>Chosen by a fixed rule: stories with the most publishers first, then official sources, at most two per category. Only stories with a complete article are used, in the publishers’ own words.</p>
       </Page>
     </div>
   );

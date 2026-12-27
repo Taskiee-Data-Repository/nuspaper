@@ -34,7 +34,7 @@ export default async function Usage() {
         <Meter name="Quick tasks" left={u.light.left} total={u.limits.light} text={today(['Accuracy check', 'Quick answer', 'Sorting'])} />
         <Meter name="Groq backup" left={u.groq.deepLeft} total={u.limits.groq} text={u.groq.used ? `${plural(u.groq.used, 'request')} in the last 24 hours` : 'Not needed in the last 24 hours'} />
         {trouble && <p className="note-box"><strong>Last AI problem, {when(trouble.at)}</strong>{trouble.provider === 'gemini' ? 'Gemini' : 'Groq'}: {trouble.error}</p>}
-        <details className="block"><summary>Change the daily limits</summary><form action={saveLimits} className="stack"><p className="quiet">Free limits change. Copy your real numbers from Google AI Studio and the Groq console. Newsly stops just short of them.</p>
+        <details className="block"><summary>Change the daily limits</summary><form action={saveLimits} className="stack"><p className="quiet">Free limits change. Copy your real numbers from Google AI Studio and the Groq console. Nuspaper stops just short of them.</p>
           <label className="stacked">Deep reads (Gemini Flash)<input className="field" name="deep" type="number" min={0} defaultValue={u.limits.deep} /></label><label className="stacked">Quick tasks (Gemini Flash-Lite)<input className="field" name="light" type="number" min={0} defaultValue={u.limits.light} /></label><label className="stacked">Groq requests per model<input className="field" name="groq" type="number" min={0} defaultValue={u.limits.groq} /></label><button className="btn solid small">Save limits</button></form></details>
         <section id="feeds"><h2 className="section-title">News feeds</h2><CollectButton />
           <div style={{ marginTop: 12 }}>{sources.map((s) => (

@@ -3,6 +3,7 @@ import { aiReady } from './ai';
 import { sortWithAi } from './analysis';
 import { parseFeed, type FeedItem } from './feed';
 import { findPlaces, isOutOfScope, sameStory, sortCategory } from './sort';
+import { languageOf } from './page';
 import { adminDb, must } from './supabase';
 
 type Source = { id: string; publisher: string; url: string; kind: 'official' | 'press'; category: string | null; followed_only: boolean; max_items: number; fail_count: number; etag: string | null; last_modified: string | null };
@@ -11,7 +12,7 @@ export type CollectResult = { added: number; updated: number; stories: number; f
 const INDIAN = /Reserve Bank|SEBI|Press Information|NSE|Economic Times|Mint|Business Standard|Hindu|Inc42/;
 
 async function readFeed(s: Source): Promise<{ xml: string | null; etag: string | null; modified: string | null }> {
-  const headers: Record<string, string> = { 'User-Agent': 'Mozilla/5.0 (compatible; NewslyPersonalReader/1.0)', Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5' };
+  const headers: Record<string, string> = { 'User-Agent': 'Mozilla/5.0 (compatible; NuspaperReader/1.0)', Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5' };
   if (s.etag) headers['If-None-Match'] = s.etag;
   if (s.last_modified) headers['If-Modified-Since'] = s.last_modified;
   const res = await fetch(s.url, { headers, signal: AbortSignal.timeout(15000), cache: 'no-store' });
@@ -42,7 +43,7 @@ export async function collectNews(): Promise<CollectResult> {
         const { xml, etag, modified } = await readFeed(s);
         let items = xml ? parseFeed(xml, { publisher: s.publisher, perFiling: s.id.startsWith('nse-') }) : [];
         if (s.followed_only) items = items.filter((i) => terms.some((t) => i.headline.toLowerCase().includes(t)));
-        items = items.filter((i) => i.publishedAt.getTime() > oldest && (s.kind === 'official' || !isOutOfScope(i.url))).slice(0, s.max_items);
+        items = items.filter((i) => i.publishedAt.getTime() > oldest && (s.kind === 'official' || (!isOutOfScope(i.url) && languageOf(i.headline) === 'en'))).slice(0, s.max_items);
         result.feedsOk++;
         // Followed-only feeds must be read in full after a new follow, so they skip the shortcut.
         return { s, items, patch: { fail_count: 0, last_error: null, last_checked: checked, last_ok: checked, ...(s.followed_only ? {} : { etag, last_modified: modified }) } };
@@ -94,7 +95,7 @@ export async function collectNews(): Promise<CollectResult> {
       }
       const { data, error } = await db.from('articles').upsert({
         story_id: storyId, source_id: s.id, item_key: i.key, url: i.url, headline: i.headline, body: i.body, raw_html: i.rawHtml,
-        author: i.author, publisher_section: i.section, published_at: i.publishedAt.toISOString(), fingerprint: i.fingerprint,
+        author: i.author, publisher_section: i.section, published_at: i.publishedAt.toISOString(), fingerprint: i.fingerprint, image_url: i.image,
       }, { onConflict: 'item_key', ignoreDuplicates: true }).select('id');
       if (error || !data?.length) {
         if (createdStory) await db.from('stories').delete().eq('id', storyId);

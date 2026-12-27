@@ -13,3 +13,5 @@ export function sourceLabel(s: { has_official: boolean; publisher_count: number;
   if (s.has_official) return s.publisher_count > 1 ? 'Official source and press' : 'Official source';
   return s.publisher_count > 1 ? `${s.publisher_count} publishers` : 'Single source';
 }
+
+export const readTime = (words: number) => `${Math.max(1, Math.round(words / 220))} min read`;

@@ -5,7 +5,7 @@ import '@fontsource-variable/source-serif-4';
 import './globals.css';
 import { Nav } from '@/components/client';
 
-export const metadata: Metadata = { title: { default: 'Newsly', template: '%s | Newsly' }, description: 'A private newspaper: the publisher first, then what it means.', manifest: '/manifest.webmanifest', robots: { index: false, follow: false }, appleWebApp: { capable: true, title: 'Newsly' } };
+export const metadata: Metadata = { title: { default: 'Nuspaper', template: '%s | Nuspaper' }, description: 'A private newspaper: the publisher first, then what it means.', manifest: '/manifest.webmanifest', robots: { index: false, follow: false }, appleWebApp: { capable: true, title: 'Nuspaper' } };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: [{ media: '(prefers-color-scheme: light)', color: '#ffffff' }, { media: '(prefers-color-scheme: dark)', color: '#0e1a1b' }] };
 
 const EARLY = `try{var t=localStorage.getItem('newsly-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;var s=localStorage.getItem('newsly-size');if(s)document.documentElement.style.setProperty('--size',s)}catch(e){}`;

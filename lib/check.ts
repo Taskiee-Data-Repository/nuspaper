@@ -15,15 +15,19 @@ const WORD_NUMBERS: Record<string, string> = {
   second: '2', third: '3', fourth: '4', fifth: '5', twice: '2', double: '2', doubled: '2', half: '0.5', halved: '0.5',
 };
 
-export function findNumbers(s: string): { value: string; unit: string; text: string }[] {
-  const out: { value: string; unit: string; text: string }[] = [];
+/** "open" marks a bare figure, such as a table cell, whose unit is given somewhere else. */
+export function findNumbers(s: string): { value: string; unit: string; text: string; open?: boolean }[] {
+  const out: { value: string; unit: string; text: string; open?: boolean }[] = [];
   const clean = s.replace(/(\d),(?=\d)/g, '$1');
   // Letters glued to a digit (Q3, G20, 5G) are names, not quantities.
   for (const m of clean.matchAll(/(?<![A-Za-z\d.])(\d+(?:\.\d+)?)(?![\d])/g)) {
     const rest = clean.slice(m.index! + m[0].length).replace(/^[\s-]+/, '');
-    const unit = UNITS.find(([re]) => re.test(rest))?.[1] ?? '';
+    // In "5 to 6 per cent" the unit belongs to both figures.
+    const after = rest.replace(/^(?:(?:to|and|or|from|against|–|—|,)\s*(?:[₹$]|Rs\.?)?\s*\d+(?:\.\d+)?[\s-]*)+/i, '');
+    const unit = UNITS.find(([re]) => re.test(rest) || re.test(after))?.[1] ?? '';
+    const open = !unit && /^(\s*$|[ \t]*\n|[ \t]{2,})/.test(clean.slice(m.index! + m[0].length));
     if (!unit && /^[A-Za-z]/.test(clean[m.index! + m[0].length] ?? '') && !/^(st|nd|rd|th)\b/.test(clean.slice(m.index! + m[0].length))) continue;
-    out.push({ value: String(parseFloat(m[1])), unit, text: m[0] + (unit ? ` ${unit}` : '') });
+    out.push({ value: String(parseFloat(m[1])), unit, text: m[0] + (unit ? ` ${unit}` : ''), open });
   }
   for (const m of clean.toLowerCase().matchAll(/\b[a-z]+\b/g)) if (WORD_NUMBERS[m[0]]) out.push({ value: WORD_NUMBERS[m[0]], unit: '', text: m[0] });
   return out;
@@ -31,7 +35,7 @@ export function findNumbers(s: string): { value: string; unit: string; text: str
 
 const MONTH = /\b(january|february|march|april|june|july|august|september|october|november|december)\b/gi;
 const DAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
-const ORDINARY = new Set('The This That These Those It Its A An In On At By For From With As If But And Or While When Where Which Who What Why How After Before Because Since Although However Meanwhile India Indian Newsly They He She We You Their His Her No Not One Under Over Also According Any Some Many Most More Both Each Such There Here Other Another New Rs INR CEO CFO'.split(' '));
+const ORDINARY = new Set('The This That These Those It Its A An In On At By For From With As If But And Or While When Where Which Who What Why How After Before Because Since Although However Meanwhile India Indian Nuspaper They He She We You Their His Her No Not One Under Over Also According Any Some Many Most More Both Each Such There Here Other Another New Rs INR CEO CFO'.split(' '));
 
 /** Returns a plain reason when a sentence is not backed by its passages, or null when it passes. */
 export function findProblem(s: Sentence, passages: Passage[]): string | null {
@@ -46,7 +50,7 @@ export function findProblem(s: Sentence, passages: Passage[]): string | null {
       if (s.label !== 'fact' && WORD_NUMBERS[n.text]) continue;
       return `"${n.text}" is not in the source`;
     }
-    if (n.unit && !same.some((h) => h.unit === n.unit || !h.unit)) return `The source uses a different unit for ${n.value}`;
+    if (n.unit && !same.some((h) => h.unit === n.unit || h.open)) return `The source uses a different unit for ${n.value}`;
   }
   const low = source.toLowerCase();
   for (const re of [MONTH, DAY]) for (const m of s.text.matchAll(re)) {

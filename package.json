@@ -1,5 +1,5 @@
 {
-  "name": "newsly",
+  "name": "nuspaper",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -15,9 +15,11 @@
   "dependencies": {
     "@fontsource-variable/libre-franklin": "^6.0.0",
     "@fontsource-variable/source-serif-4": "^6.0.0",
+    "@mozilla/readability": "^0.6.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.121.0",
     "fast-xml-parser": "^5.12.2",
+    "linkedom": "^0.18.15",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -28,5 +30,10 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "~5.9"
+  },
+  "overrides": {
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
   }
 }

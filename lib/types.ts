@@ -11,7 +11,11 @@ export const MAP_LEVELS: LevelKey[] = ['beginner', 'student', 'mba'];
 
 export type Effect = { id: number; parent: number; title: string; detail: string; kind: 'stated' | 'possible'; sources: number[] };
 export type PassageRef = { id: number; articleId: string; publisher: string; text: string };
+export type Section = { heading: string; sentences: Sentence[] };
 export type Analysis = {
+  v: 2;
+  points: Sentence[];
+  article: Section[];
   answers: Record<QuestionKey, Sentence[]>;
   levels: Record<LevelKey, Sentence[]>;
   change: { what: string; before: string; after: string } | null;

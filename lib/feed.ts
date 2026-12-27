@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
+import { photoUrl } from './page.ts';
 
 export type FeedItem = {
   key: string;
@@ -11,6 +12,7 @@ export type FeedItem = {
   section: string | null;
   publishedAt: Date;
   fingerprint: string;
+  image: string | null;
 };
 
 export const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -128,7 +130,12 @@ export function parseFeed(xml: string, opts: { publisher: string; perFiling?: bo
       if (subject) { section = subject.trim(); headline = `${headline}: ${subject.trim()}`; body = said.trim(); }
     }
     if (body.replace(/\s+/g, ' ') === headline) body = '';
+    const pictures = [...list(it['media:content']), ...list(it['media:thumbnail']), ...list((it['media:group'] as Record<string, unknown>)?.['media:content']), ...list(it.enclosure)]
+      .filter((m) => m && typeof m === 'object' && (!m['@type'] || /^image/i.test(String(m['@type']))) && (!m['@medium'] || m['@medium'] === 'image'))
+      .sort((a, b) => Number(b['@width'] ?? 0) - Number(a['@width'] ?? 0));
+    const image = photoUrl(String(pictures[0]?.['@url'] ?? '') || rawHtml.match(/<img[^>]+src=["']([^"']+)/i)?.[1], url);
     out.push({
+      image,
       key: sha(opts.perFiling ? `${opts.publisher}|${url}|${headline}|${text(it.pubDate)}` : `${opts.publisher}|${url}`),
       url, headline, body, rawHtml,
       author: htmlToText(open(it['dc:creator'] ?? (it.author as Record<string, unknown>)?.name ?? it.author)) || null,

@@ -1,6 +1,6 @@
 export type Category = { slug: string; name: string; short: string; icon: string; covers: string; checklist: string };
 
-// The checklist is what Newsly looks for in each category. The story decides which points apply.
+// The checklist is what Nuspaper looks for in each category. The story decides which points apply.
 export const CATEGORIES: Category[] = [
   { slug: 'economy', name: 'Economy & Policy', short: 'Economy', icon: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
     covers: 'GDP, inflation, interest rates, tax, Budget, government spending',

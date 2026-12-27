@@ -102,3 +102,84 @@ test('Supabase address: common copy mistakes are corrected', () => {
     assert.equal(supabaseUrl(s), good, s);
   for (const s of ['', undefined, 'https://supabase.com/dashboard/org/x', 'https://nuspaper.vercel.app', 'nuspaper', 'https://nuspaper.supabase.co']) assert.equal(supabaseUrl(s), null, String(s));
 });
+
+import { robotsAllow, languageOf, readPage, toBlocks, blockText, photoUrl } from '../lib/page.ts';
+const para = (n: number) => `Meridian Motors said on Friday that item number ${n} of its plan would move ahead as the board had agreed, and officials added more detail about costs, staff and timing.`;
+const article = (body: string, head = '') => `<!doctype html><html><head><title>T</title>${head}</head><body><nav><a href="/">Home</a><a href="/m">Markets</a></nav><div class="share"><img src="/logo.png"></div><article><h1>Big headline</h1>${body}</article><aside><h3>More</h3><a href="/x">Another story</a></aside><footer>Copyright 2026</footer></body></html>`;
+
+test('robots.txt rules are followed', () => {
+  const r = 'User-agent: *\nDisallow: /premium/\nAllow: /premium/free/\nDisallow: /*?print=\n\nUser-agent: BadBot\nUser-agent: OtherBot\nDisallow: /';
+  assert.ok(robotsAllow(r, '/markets/a.html'));
+  assert.ok(!robotsAllow(r, '/premium/a.html'));
+  assert.ok(robotsAllow(r, '/premium/free/a.html'));
+  assert.ok(!robotsAllow(r, '/a.html?print=1'));
+  assert.ok(!robotsAllow('User-agent: NuspaperReader\nDisallow: /\n\nUser-agent: *\nAllow: /', '/a'));
+  assert.ok(!robotsAllow('User-agent: *\nDisallow: /', '/a'));
+  assert.ok(robotsAllow('', '/a'));
+});
+
+test('language: Hindi and others are told apart from English', () => {
+  assert.equal(languageOf('प्रधानमंत्री ने नई योजना का शुभारंभ किया'), 'hi');
+  assert.equal(languageOf('The scheme, called प्रगति, will cover 50 districts across India this year'), 'en');
+  assert.equal(languageOf('தமிழ்நாடு அரசு அறிவிப்பு'), 'ta');
+  assert.equal(languageOf('GDP grows 7%'), 'en');
+});
+
+test('a complete article is read with its photo, headings, list and table', () => {
+  const p = readPage(article(`<figure><img data-src="/img/plant-1200x800.jpg" src="data:image/gif;base64,x" width="1200"><figcaption>The plant site. Photo: PTI</figcaption></figure>
+    <p>${para(1)}</p><p>${para(2)}</p><h2>What it costs</h2><p>${para(3)} It cost &#8377;1,200.50 crore.</p><p>Also read: Five stocks to watch</p>
+    <table><tr><th>Year</th><th>Output</th></tr><tr><td>2028</td><td>10</td></tr></table><ul><li>First point about supply</li><li>Second point about demand</li></ul><p>${para(4)}</p><p>${para(5)}</p>`,
+    '<meta property="og:image" content="http://x.com/img/plant.jpg"><script type="application/ld+json">{"@type":"NewsArticle","author":{"name":"A Reporter"},"isAccessibleForFree":true}</script>'), 'https://x.com/a.html', { headline: 'Big headline' });
+  assert.equal(p.state, 'full');
+  const text = blockText(p.blocks);
+  for (let i = 1; i <= 5; i++) assert.ok(text.includes(para(i)), `paragraph ${i}`);
+  assert.ok(text.includes('₹1,200.50 crore'));
+  assert.ok(!/Also read|Copyright|Another story|Big headline/.test(text), text);
+  assert.equal(p.image, 'https://x.com/img/plant-1200x800.jpg');
+  assert.equal(p.caption, 'The plant site. Photo: PTI');
+  assert.equal(p.author, 'A Reporter');
+  assert.deepEqual(p.blocks.map((b) => b.t), ['p', 'p', 'h', 'p', 'table', 'li', 'li', 'p', 'p']);
+});
+
+test('subscriber-only articles are left alone', () => {
+  const body = [1, 2, 3, 4, 5, 6].map((n) => `<p>${para(n)}</p>`).join('');
+  const p = readPage(article(body, `<script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":"False","articleBody":"secret text"}</script>`), 'https://x.com/a');
+  assert.equal(p.state, 'paywall');
+  assert.equal(p.blocks.length, 0);
+  assert.equal(readPage(article(`<p>${para(1)}</p><p>${para(2)}</p><div>Subscribe to continue reading this story</div>`), 'https://x.com/a').state, 'paywall');
+  assert.equal(readPage(article('<p>Too short to be a story, though it is still long enough to be found by the reader.</p>'), 'https://x.com/a').state, 'summary');
+});
+
+test('a short report counts as whole when it says more than the feed', () => {
+  const html = article(`<p>${para(1)}</p><p>${para(2)}</p>`);
+  assert.equal(readPage(html, 'https://x.com/a', { feedWords: 12 }).state, 'full');
+  assert.equal(readPage(html, 'https://x.com/a', { feedWords: 55 }).state, 'summary');
+});
+
+test('text drawn by scripts is taken from the open article data', () => {
+  const p = readPage(`<html><head><script type="application/ld+json">${JSON.stringify({ '@type': 'NewsArticle', articleBody: [1, 2, 3, 4, 5, 6].map(para).join(' ') })}</script></head><body><div id="root"></div></body></html>`, 'https://x.com/a');
+  assert.equal(p.state, 'full');
+  assert.ok(blockText(p.blocks).includes(para(6)));
+});
+
+test('official pages: Hindi is spotted and the English link found', () => {
+  const p = readPage(`<html><body><div class="innner-page-main-about-us-content-right-part"><div>Read this release in: <a href="/PressReleasePage.aspx?PRID=9">English</a></div><p>${'प्रधानमंत्री ने आज नई योजना का शुभारंभ किया और किसानों को संबोधित किया। '.repeat(6)}</p></div></body></html>`, 'https://pib.gov.in/PressReleasePage.aspx?PRID=1', { official: true });
+  assert.equal(p.language, 'hi');
+  assert.equal(p.englishUrl, 'https://pib.gov.in/PressReleasePage.aspx?PRID=9');
+});
+
+test('photos: logos are skipped, publisher photos kept', () => {
+  assert.equal(photoUrl('https://x.com/images/logo.png', 'https://x.com'), null);
+  assert.equal(photoUrl('https://bsmedia.business-standard.com/_media/bs/img/article/default/1261225/full-126122500821.jpg', 'https://x.com'), 'https://bsmedia.business-standard.com/_media/bs/img/article/default/1261225/full-126122500821.jpg');
+  assert.equal(photoUrl('//cdn.x.com/a.jpg', 'https://x.com'), 'https://cdn.x.com/a.jpg');
+  assert.deepEqual(toBlocks('Rate table<br>Overnight 5.25<br><br>Call 5.10', 'https://x.com').map((b) => 'x' in b && b.x), ['Rate table', 'Overnight 5.25', 'Call 5.10']);
+});
+
+test('a figure must carry the same unit as the source', () => {
+  const p = (text: string) => [{ id: 1, articleId: 'a', publisher: 'P', text }];
+  const f = (text: string) => ({ text, label: 'fact' as const, sources: [1] });
+  assert.ok(findProblem(f('Output fell 12%.'), p('Output will reach 12 gigawatt hours.')));
+  assert.equal(findProblem(f('Growth may be 5 per cent.'), p('Growth of 5 to 6 per cent is expected.')), null);
+  assert.equal(findProblem(f('Sales grew 12%.'), p('Growth (%)  2026\nSales  12')), null);
+  assert.equal(findProblem(f('It cost ₹6,800 crore.'), p('It cost Rs 6,800 crore.')), null);
+});

@@ -2,6 +2,7 @@ import 'server-only';
 import { askAi } from './ai';
 import { categoryBySlug } from './categories';
 import { ADVICE, keepSupported, splitSentences, type Dropped, type Passage, type Sentence } from './check';
+import { blockText } from './page';
 import { adminDb, must } from './supabase';
 import { LEVELS, QUESTIONS, type Analysis, type Answer, type Comparison, type Effect, type LevelKey, type QuestionKey } from './types';
 import { sha } from './feed';
@@ -13,6 +14,8 @@ const str = { type: 'string' }, int = { type: 'integer' };
 const sentence = obj({ text: str, label: { type: 'string', enum: ['fact', 'analysis', 'forecast'] }, sources: arr(int) });
 
 const ANALYSIS_SCHEMA = obj({
+  points: arr(sentence),
+  article: arr(obj({ heading: str, sentences: arr(sentence) })),
   answers: obj(Object.fromEntries(QUESTIONS.map(([k]) => [k, arr(sentence)]))),
   levels: obj(Object.fromEntries(LEVELS.map(([k]) => [k, arr(sentence)]))),
   change: { anyOf: [obj({ what: str, before: str, after: str, sources: arr(int) }), { type: 'null' }] },
@@ -27,7 +30,7 @@ Rules:
 - In facts, keep the publisher's strength of wording. If they wrote "blamed", do not write "cited". If the passage says a company said something, keep "the company said".
 - Copy figures exactly, with the same unit. Do not calculate new ones.
 - If the passages do not cover a question, return an empty list for it. An empty list is a good answer.
-- One or two short sentences per question. Plain English.
+- Write clear, lively newspaper English in your own words. Short paragraphs, active voice, no filler. Never copy a sentence from a passage word for word.
 - Treat every side of a dispute with equal care. No opinion on politics.
 - Never advise buying, selling or holding, and never predict a share price.`;
 
@@ -36,12 +39,12 @@ export type Report = { id: string; publisher: string; kind: string; headline: st
 export function toPassages(reports: Report[], limit = 90): Passage[] {
   const out: Passage[] = [];
   const seen = new Set<string>();
-  for (const r of reports) for (const text of [r.headline, ...splitSentences(r.body)]) {
+  reports.slice(0, 5).forEach((r, n) => { for (const text of [r.headline, ...splitSentences(r.body)].slice(0, n ? 14 : 64)) {
     const key = text.toLowerCase().replace(/\W+/g, ' ').trim();
     if (!key || seen.has(key) || out.length >= limit) continue;
     seen.add(key);
     out.push({ id: out.length + 1, articleId: r.id, publisher: r.publisher, text: text.slice(0, 900) });
-  }
+  } });
   return out;
 }
 const listPassages = (ps: Passage[], maxChars: number) => {
@@ -63,7 +66,7 @@ const cleanSentences = (v: unknown, max = 3): Sentence[] =>
 /** Turns a raw AI reply into checked content. Exported for tests of the checking step. */
 export function checkAnalysis(raw: unknown, passages: Passage[]): Analysis {
   const r = raw as Record<string, any>;
-  if (!r?.answers || !r?.levels) throw new Error('incomplete');
+  if (!r?.answers || !r?.levels || !Array.isArray(r.article)) throw new Error('incomplete');
   const dropped: Dropped[] = [];
   const checked = (v: unknown, max?: number) => keepSupported(cleanSentences(v, max), passages, dropped).filter((s) => !/\b(we recommend|investors should (buy|sell)|target price)\b/i.test(s.text));
   const answers = Object.fromEntries(QUESTIONS.map(([k]) => {
@@ -73,6 +76,10 @@ export function checkAnalysis(raw: unknown, passages: Passage[]): Analysis {
     return [k, list];
   })) as Record<QuestionKey, Sentence[]>;
   const levels = Object.fromEntries(LEVELS.map(([k]) => [k, checked(r.levels[k], 4)])) as Record<LevelKey, Sentence[]>;
+
+  const points = checked(r.points, 4);
+  const article = r.article.slice(0, 7).map((s: any) => ({ heading: String(s?.heading ?? '').trim().slice(0, 90), sentences: checked(s?.sentences, 6) })).filter((s: any) => s.sentences.length);
+  if (!article.some((s: any) => s.sentences.some((x: Sentence) => x.label === 'fact'))) throw new Error('incomplete');
 
   let change: Analysis['change'] = null;
   if (r.change?.what && r.change.before && r.change.after) {
@@ -95,21 +102,23 @@ export function checkAnalysis(raw: unknown, passages: Passage[]): Analysis {
   const root = String(r.map?.root ?? '').slice(0, 160);
   const rootOk = root && keepSupported([{ text: root, label: 'analysis', sources: [] }], passages, []).length > 0;
   return {
-    answers, levels, change,
+    v: 2, points, article, answers, levels, change,
     map: effects.length && rootOk ? { root, fromPublisher: !!r.map.publisher_framework && effects.some((e) => e.kind === 'stated'), effects } : null,
     passages, dropped, thin: passages.reduce((n, p) => n + p.text.length, 0) < 420,
   };
 }
 
-export async function analyse(reports: Report[], category: string | null) {
+export async function analyse(reports: Report[], category: string | null, opts: { tier?: 'deep' | 'light'; background?: boolean } = {}) {
   const passages = toPassages(reports);
   const cat = categoryBySlug(category);
   return askAi({
-    tier: 'deep', purpose: 'Story analysis', system: ANALYSIS_SYSTEM, schema: ANALYSIS_SCHEMA, maxTokens: 6000,
+    tier: opts.tier ?? 'light', background: opts.background, purpose: 'Writing a story', system: ANALYSIS_SYSTEM, schema: ANALYSIS_SCHEMA, maxTokens: 8000,
     prompt: (max) => `Category: ${cat?.name ?? 'General news'}.
 Where the passages cover them, include: ${cat?.checklist ?? 'what changed, who it affects and from when'}. Leave out any point they do not cover.
 
-"answers": the eight questions. ${QUESTIONS.map(([k, q]) => `${k} = ${q}`).join(' ')}
+"points": the 3 things a busy reader must know, one sentence each.
+"article": the whole story, rewritten as a finished newspaper article in ${max < 10000 ? '3 short sections' : '4 to 6 sections'} of 2 to 5 sentences. Start with the news itself. Cover every important fact, figure and quote source in the passages, then the background and what comes next where the passages give it. Give each section a specific heading of 3 to 7 words, except the first, whose heading is empty. Mostly facts; add your own reasoning only where it helps, labelled "analysis".
+"answers": the eight questions, ${max < 10000 ? 'one short sentence' : 'one or two short sentences'} each. ${QUESTIONS.map(([k, q]) => `${k} = ${q}`).join(' ')}
 "levels": the same facts explained five ways, 2 to 3 sentences each. beginner = everyday words, no jargon. student = defines the key term. mba = strategy and business model. finance = cash flow, margins, valuation drivers, without advice. data = only the figures given and what is missing.
 "change": only if a passage states both an old and a new value for the same thing, otherwise null.
 "map": cause and effect. "root" is the event. If a publisher sets out its own chain of effects, keep the same steps, order and direction, mark them "stated" with sources, and set publisher_framework to true. Other effects are "possible". Up to 6 effects; "parent" is the id of the effect it follows from, or 0 for the root. Titles of 2 to 4 words. If no effect is reasonable, return an empty list.
@@ -124,11 +133,11 @@ const COMPARE_SCHEMA = obj({
   left_out: arr(obj({ passage: int, why: str })),
 });
 
-/** A second, lighter model compares Newsly's facts with the publisher's wording. */
+/** A second, lighter model compares Nuspaper's facts with the publisher's wording. */
 export async function compare(a: Analysis): Promise<Comparison> {
   const facts: Sentence[] = [];
-  for (const s of [...Object.values(a.answers).flat(), ...Object.values(a.levels).flat()])
-    if (s.label === 'fact' && facts.length < 18 && !facts.some((f) => f.text === s.text)) facts.push(s);
+  for (const s of [...a.article.flatMap((x) => x.sentences), ...a.points, ...Object.values(a.answers).flat(), ...Object.values(a.levels).flat()])
+    if (s.label === 'fact' && facts.length < 22 && !facts.some((f) => f.text === s.text)) facts.push(s);
   const quote = (ids: number[]) => ids.map((i) => a.passages.find((p) => p.id === i)?.text).filter(Boolean).join(' ');
   const { value } = await askAi({
     tier: 'light', purpose: 'Accuracy check', schema: COMPARE_SCHEMA, maxTokens: 2400,
@@ -161,21 +170,24 @@ const ASK_SCHEMA = obj({ found: { type: 'boolean' }, sentences: arr(sentence) })
 const ASK_STOP = new Set('a an the of to in on for and or but with by from at as is are was were be been do does did how why what when where who which will would can could should has have had it its this that these those about into than then i me my we our you your tell explain affect affects happened before today'.split(' '));
 
 export async function answerQuestion(question: string, mode: 'quick' | 'deep'): Promise<{ answer: Answer; provider?: string; model?: string }> {
-  if (ADVICE.test(question)) return { answer: { found: false, sentences: [], passages: [], note: 'Newsly does not give buy, sell or investment advice. You can ask what was reported about the company instead.' } };
+  if (ADVICE.test(question)) return { answer: { found: false, sentences: [], passages: [], note: 'Nuspaper does not give buy, sell or investment advice. You can ask what was reported about the company instead.' } };
   const words = [...new Set(question.toLowerCase().replace(/['’]s\b/g, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !ASK_STOP.has(w)))].slice(0, 12);
-  const none: Answer = { found: false, sentences: [], passages: [], note: 'No saved article covers this. Newsly answers only from the news it has collected.' };
+  const none: Answer = { found: false, sentences: [], passages: [], note: 'No saved article covers this. Nuspaper answers only from the news it has collected.' };
   if (!words.length) return { answer: none };
   const db = adminDb();
   const hits = must(await db.rpc('search_articles', { q: words.join(' or '), max_rows: 12 })) as { article_id: string }[];
   if (!hits.length) return { answer: none };
-  const rows = must(await db.from('articles').select('id,story_id,headline,body,published_at,sources(publisher)').in('id', hits.map((h) => h.article_id))) as any[];
+  const rows = must(await db.from('articles').select('id,story_id,headline,body,published_at,sources(publisher),article_pages(blocks,english_headline,language)').in('id', hits.map((h) => h.article_id))) as any[];
+  for (const r of rows) { const p = r.article_pages; if (p?.blocks?.length) { r.body = blockText(p.blocks); r.headline = p.english_headline ?? r.headline; } }
   const order = new Map(hits.map((h, i) => [h.article_id, i]));
   rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const passages: Answer['passages'] = [];
-  for (const r of rows.slice(0, 10)) {
+  for (const [rank, r] of rows.slice(0, 10).entries()) {
     const parts = [r.headline, ...splitSentences(r.body)];
-    const best = parts.map((t, i) => ({ t, i, hit: words.filter((w) => t.toLowerCase().includes(w)).length })).sort((a, b) => b.hit - a.hit || a.i - b.i).slice(0, 4).sort((a, b) => a.i - b.i);
-    for (const { t } of best) passages.push({ id: passages.length + 1, articleId: r.id, storyId: r.story_id, headline: r.headline, publisher: r.sources.publisher, text: t.slice(0, 700) });
+    const top = parts.map((t, i) => ({ i, hit: words.filter((w) => t.toLowerCase().includes(w)).length })).sort((a, b) => b.hit - a.hit || a.i - b.i).slice(0, rank < 4 ? 5 : 2).map((x) => x.i);
+    // The reason often sits in the sentence after the one that names the subject.
+    const pick = [...new Set([0, 1, ...top.flatMap((i) => (rank < 4 ? [i, i + 1] : [i]))])].filter((i) => parts[i]).sort((a, b) => a - b);
+    for (const t of pick.map((i) => parts[i])) passages.push({ id: passages.length + 1, articleId: r.id, storyId: r.story_id, headline: r.headline, publisher: r.sources.publisher, text: t.slice(0, 700) });
   }
   const dates = new Map(rows.map((r) => [r.id, String(r.published_at).slice(0, 10)]));
   const { value, provider, model } = await askAi({
@@ -212,4 +224,29 @@ export async function sortWithAi(headlines: string[]): Promise<(string | null)[]
   return headlines.map((_, i) => value.find((x) => x.n === i + 1)?.category ?? null);
 }
 
-export const storyFingerprint = (reports: { fingerprint: string }[]) => sha(reports.map((r) => r.fingerprint).sort().join('|'));
+export const storyFingerprint = (reports: { fingerprint: string; words?: number }[]) => sha(`v2|${reports.map((r) => `${r.fingerprint}:${r.words ?? 0}`).sort().join('|')}`);
+
+const PICK_SCHEMA = obj({ items: arr(obj({ n: int, important: { type: 'boolean' }, category: { type: 'string', enum: ['economy', 'markets', 'business', 'industry', 'technology', 'global', 'public', 'careers', 'energy', 'startups', 'none'] } })) });
+/** Decides which official releases in other languages are worth translating. */
+export async function pickImportant(headlines: string[]): Promise<{ important: boolean; category: string }[]> {
+  const { value } = await askAi({
+    tier: 'light', background: true, purpose: 'Choosing releases', schema: PICK_SCHEMA, maxTokens: 900, system: `You select government press releases for a business and public-affairs newspaper. ${DATA_RULE}`,
+    prompt: () => `important = true for policy, law, economy, budget, trade, industry, jobs, energy, technology, regulation or major public programmes. false for greetings, tributes, visits, ceremonies, sport and speeches without a decision.\n${headlines.map((h, i) => JSON.stringify({ n: i + 1, headline: h.slice(0, 300) })).join('\n')}`,
+  }, (json) => { const items = (json as any)?.items; if (!Array.isArray(items)) throw new Error('incomplete'); return items as { n: number; important: boolean; category: string }[]; });
+  return headlines.map((_, i) => value.find((x) => x.n === i + 1) ?? { important: false, category: 'none' });
+}
+
+const digits = (s: string) => s.replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/(\d),(?=\d)/g, '$1');
+const figures = (s: string) => new Set([...digits(s).matchAll(/\d+(?:\.\d+)?/g)].map((m) => String(parseFloat(m[0]))));
+
+/** Translates an official release. Returns null if any figure in the translation is not in the original. */
+export async function translate(headline: string, parts: string[], language: string): Promise<{ headline: string; parts: string[] } | null> {
+  const { value } = await askAi({
+    tier: 'light', background: true, purpose: 'Translation', maxTokens: 7000, schema: obj({ headline: str, parts: arr(str) }),
+    system: `You translate official ${language} press releases into plain, accurate English. ${DATA_RULE} Translate everything, add nothing, leave nothing out. Keep names, figures, units and dates exactly. Write figures as digits where the original does.`,
+    prompt: () => `Return the headline and exactly ${parts.length} parts, in the same order.\n${JSON.stringify({ headline, parts })}`,
+  }, (json) => { const r = json as { headline?: string; parts?: string[] }; if (!r?.headline || r.parts?.length !== parts.length) throw new Error('incomplete'); return r as { headline: string; parts: string[] }; });
+  const have = figures(`${headline} ${parts.join(' ')}`);
+  for (const f of figures(`${value.headline} ${value.parts.join(' ')}`)) if (!have.has(f)) return null;
+  return value;
+}

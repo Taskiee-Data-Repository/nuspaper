@@ -20,13 +20,13 @@ export default async function ImpactMap({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const { row } = await loadStory(id);
   const map = row?.payload.map;
-  if (!row || !map) redirect(`/story/${id}?tab=newsly`);
+  if (!row || !map) redirect(`/story/${id}?tab=nuspaper`);
   const roots = map.effects.filter((e) => !e.parent);
   const stated = map.effects.some((e) => e.kind === 'stated');
   return (
     <main className="page">
-      <header className="top" style={{ justifyContent: 'flex-start', gap: 4, padding: '10px 0 8px' }}><BackLink href={`/story/${id}?tab=newsly`} label="Back to the story" /><h1 className="title" style={{ fontSize: '1.4rem' }}>Impact map</h1></header>
-      <p className="serif" style={{ marginBottom: 16 }}>{map.fromPublisher ? 'Solid boxes follow the publisher’s own framework. ' : stated ? 'Solid boxes are effects the source states. ' : 'The source states no effects of its own. '}Dashed boxes are possible effects added by Newsly.</p>
+      <header className="top" style={{ justifyContent: 'flex-start', gap: 4, padding: '10px 0 8px' }}><BackLink href={`/story/${id}?tab=nuspaper`} label="Back to the story" /><h1 className="title" style={{ fontSize: '1.4rem' }}>Impact map</h1></header>
+      <p className="serif" style={{ marginBottom: 16 }}>{map.fromPublisher ? 'Solid boxes follow the publisher’s own framework. ' : stated ? 'Solid boxes are effects the source states. ' : 'The source states no effects of its own. '}Dashed boxes are possible effects added by Nuspaper.</p>
       <div className="map-root">{map.root}</div>
       <div className={`branches${roots.length === 1 ? ' one' : ''}`}>{roots.map((e) => <div key={e.id}><Branch e={e} all={map.effects} /></div>)}</div>
       <Link className="btn full" style={{ marginTop: 20 }} href="/ask">Ask about these effects</Link>

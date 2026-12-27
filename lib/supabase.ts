@@ -36,8 +36,19 @@ export const requireOwner = cache(async () => {
   const { data: owner, error } = await db.rpc('is_owner');
   if (error) throw new Error(`Database check failed: ${error.message}`);
   if (!owner) redirect('/login?denied=1');
+  const { data: version } = await db.rpc('app_version');
+  if (Number(version ?? 0) < 3) redirect('/login?update=1');
   return db;
 });
+
+/** For API routes, which answer with an error instead of a redirect. */
+export async function ownerOrNull() {
+  if (missingEnv().length) return null;
+  const db = await userDb();
+  const { data } = await db.auth.getClaims();
+  if (!data?.claims) return null;
+  return (await db.rpc('is_owner')).data ? db : null;
+}
 
 export function must<T>(r: { data: T; error: { message: string } | null }): NonNullable<T> {
   if (r.error) throw new Error(r.error.message);

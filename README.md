@@ -1,10 +1,10 @@
-# Newsly
+# Nuspaper
 
-A private newspaper for one reader. It shows the publisher's own words first, then a separate, checked explanation.
+A private newspaper for one reader. Every story is a complete English article with the publisher's photo, followed by a separate, checked version.
 
-- **Original** shows exactly what the publisher's feed sent. The database refuses any edit to it.
-- **Newsly's version** is written by AI from that text alone. Code removes any sentence with a figure, date or name that is not in the source.
-- **Compare** shows both side by side, so you can approve Newsly's version or keep only the original.
+- **Full article** shows the publisher's whole article, unchanged. Subscriber-only pages and sites whose `robots.txt` refuses readers are not opened; those appear only as links under More headlines.
+- **Nuspaper's version** is a full story written by AI from that text alone, ready ahead of time for top stories and written automatically when you open any other. Code removes any sentence with a figure, date or name that is not in the source.
+- **Compare** shows both side by side, so you can approve Nuspaper's version or keep only the original.
 
 Built with Next.js, Supabase, Gemini and Groq (backup). It is meant for personal, non-commercial use.
 
@@ -13,8 +13,9 @@ Built with Next.js, Supabase, Gemini and Groq (backup). It is meant for personal
 ### 1. Supabase
 
 1. Open **SQL Editor**, paste `supabase/01_setup.sql`, replace `YOUR_EMAIL_HERE` with your sign-in email, and run it. It should report "Newsly database is ready" and 19 feeds.
-2. Open **Authentication > Users > Add user**. Create a user with the same email and a strong password, and tick auto-confirm.
-3. In the Authentication sign-in settings, switch off new sign-ups.
+2. Paste and run `supabase/03_full_articles.sql`. There is nothing to edit in it.
+3. Open **Authentication > Users > Add user**. Create a user with the same email and a strong password, and tick auto-confirm.
+4. In the Authentication sign-in settings, switch off new sign-ups.
 
 ### 2. Vercel
 
@@ -35,7 +36,7 @@ Import the repository and add these environment variables before deploying:
 
 1. Open the site, sign in and press **Collect news now**.
 2. In Supabase **SQL Editor**, paste `supabase/02_schedule.sql`, replace the two placeholders and run it. News then arrives every 30 minutes.
-3. Open the allowance page (top right on Home) to see which feeds worked and to set your real AI limits.
+3. Open the usage page (link at the bottom of Home) to see which feeds worked and to set your real AI limits.
 
 ## This repository is public
 
@@ -55,6 +56,8 @@ npm test
 | Path | Holds |
 | --- | --- |
 | `lib/feed.ts` | Reads RSS and Atom feeds |
+| `lib/page.ts` | Reads the full article and photo from a publisher's page, and detects language |
+| `lib/prepare.ts` | Fetches full articles, translates important official releases, writes stories ahead |
 | `lib/sort.ts` | Categories, places and story grouping, without AI |
 | `lib/check.ts` | Checks on figures, dates and names |
 | `lib/analysis.ts` | AI instructions and the wording comparison |
