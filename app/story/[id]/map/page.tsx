@@ -30,7 +30,6 @@ export default async function ImpactMap({ params }: { params: Promise<{ id: stri
       <div className="map-root">{map.root}</div>
       <div className={`branches${roots.length === 1 ? ' one' : ''}`}>{roots.map((e) => <div key={e.id}><Branch e={e} all={map.effects} /></div>)}</div>
       <Link className="btn full" style={{ marginTop: 20 }} href="/ask">Ask about these effects</Link>
-      <p className="quiet" style={{ marginTop: 12 }}>{row.status === 'approved' ? 'You approved this version.' : 'Not reviewed yet.'}</p>
     </main>
   );
 }

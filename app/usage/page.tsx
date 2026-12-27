@@ -42,7 +42,7 @@ export default async function Usage() {
               <form action={setFeedActive}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="active" value={s.active ? '0' : '1'} /><button className="btn small" aria-label={`${s.active ? 'Switch off' : 'Switch on'} ${s.publisher} ${s.section}`}>{s.active ? 'Switch off' : 'Switch on'}</button></form></div>
           ))}</div></section>
         <section><h2 className="section-title">Reading comfort</h2><Comfort /></section>
-        <section className="stack"><h2 className="section-title" style={{ margin: 0 }}>Backup and account</h2><p className="quiet">The free database has no backups. Download a copy of your notes, saved stories and approved analyses each week.</p>
+        <section className="stack"><h2 className="section-title" style={{ margin: 0 }}>Backup and account</h2><p className="quiet">The free database has no backups. Download a copy of your notes, saved stories and Nuspaper’s versions of them each week.</p>
           <div className="pair"><a className="btn small" href="/api/export" download>Download backup</a><form action={signOut}><button className="btn small full">Sign out</button></form></div></section>
       </div>
     </main>

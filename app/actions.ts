@@ -3,8 +3,10 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AiError, DEFAULT_LIMITS } from '@/lib/ai';
-import { answerQuestion } from '@/lib/analysis';
+import { answerAboutStory, answerQuestion } from '@/lib/analysis';
 import { collectNews } from '@/lib/collect';
+import { listCollections } from '@/lib/collections';
+import { storyReports } from '@/lib/data';
 import { adminDb, must, requireOwner, userDb } from '@/lib/supabase';
 import type { Answer } from '@/lib/types';
 
@@ -34,34 +36,44 @@ export async function collectNow(): Promise<Result> {
   } catch (e) { return { ok: false, message: `News could not be collected: ${(e as Error).message}` }; }
 }
 
-export async function review(analysisId: string, decision: 'approved' | 'removed' | 'unreviewed'): Promise<Result> {
+export async function bookmarkChoices(storyId: string) {
   await requireOwner();
-  if (!['approved', 'removed', 'unreviewed'].includes(decision)) return { ok: false, message: 'Unknown choice' };
-  const { data, error } = await adminDb().from('analyses').update({ status: decision, reviewed_at: new Date().toISOString() }).eq('id', id(analysisId)).neq('status', 'working').select('story_id').single();
-  if (error) return { ok: false, message: 'Your choice could not be saved.' };
-  revalidatePath(`/story/${data.story_id}`);
-  return { ok: true };
+  const [list, { data }] = await Promise.all([listCollections(), adminDb().from('saved_stories').select('collection_id').eq('story_id', id(storyId)).maybeSingle()]);
+  return { list, saved: !!data, current: (data?.collection_id ?? null) as string | null };
 }
-
-export async function toggleSave(storyId: string, save: boolean): Promise<Result> {
+/** Saves a story in the chosen collection, creating it first when a new name is given. */
+export async function bookmark(storyId: string, what: { collection?: string; create?: string; remove?: boolean }): Promise<Result> {
   await requireOwner();
   const db = adminDb();
-  const { error } = save ? await db.from('saved_stories').upsert({ story_id: id(storyId) }, { onConflict: 'story_id', ignoreDuplicates: true }) : await db.from('saved_stories').delete().eq('story_id', id(storyId));
-  if (error) return { ok: false, message: 'The bookmark could not be saved.' };
+  const story = id(storyId);
+  if (what.remove) {
+    const { error } = await db.from('saved_stories').delete().eq('story_id', story);
+    if (error) return { ok: false, message: 'The bookmark could not be removed.' };
+  } else {
+    let collection = what.collection ? id(what.collection) : '';
+    const name = words(what.create, 60).replace(/\s+/g, ' ');
+    if (!collection && name) {
+      const same = (await listCollections()).find((c) => c.name.toLowerCase() === name.toLowerCase());
+      if (same) collection = same.id;
+      else {
+        const { data, error } = await db.from('collections').insert({ name }).select('id').single();
+        if (error) return { ok: false, message: 'The collection could not be created.' };
+        collection = data.id;
+      }
+    }
+    if (!collection) return { ok: false, message: 'Choose a collection first.' };
+    const { error } = await db.from('saved_stories').upsert({ story_id: story, collection_id: collection }, { onConflict: 'story_id' });
+    if (error) return { ok: false, message: 'The bookmark could not be saved.' };
+  }
   revalidatePath('/library');
   return { ok: true };
 }
-export async function moveToCollection(form: FormData) {
+/** Deletes the collection only. Its stories stay saved. */
+export async function deleteCollection(form: FormData) {
   await requireOwner();
-  const c = String(form.get('collection') ?? '');
-  must(await adminDb().from('saved_stories').update({ collection_id: c ? id(c) : null }).eq('story_id', id(form.get('story'))));
+  must(await adminDb().from('collections').delete().eq('id', id(form.get('id'))));
   revalidatePath('/library');
-}
-export async function addCollection(form: FormData) {
-  await requireOwner();
-  const name = words(form.get('name'), 60);
-  if (name) await adminDb().from('collections').upsert({ name }, { onConflict: 'name', ignoreDuplicates: true });
-  revalidatePath('/library');
+  redirect('/library');
 }
 
 export async function addNote(storyId: string, quote: string, note: string): Promise<Result> {
@@ -115,6 +127,17 @@ export async function ask(question: string, mode: 'quick' | 'deep'): Promise<{ o
     revalidatePath('/ask');
     return { ok: true, answer };
   } catch (e) { return { ok: false, message: e instanceof AiError ? `${e.message} Search still works in Explore.` : 'The question could not be answered. Please try again.' }; }
+}
+
+export async function askStory(storyId: string, question: string, before: { q: string; a: string }[]): Promise<{ ok: true; answer: Answer } | { ok: false; message: string }> {
+  await requireOwner();
+  const q = words(question, 400);
+  if (q.length < 3) return { ok: false, message: 'Type a question first.' };
+  const earlier = (Array.isArray(before) ? before : []).slice(-2).map((x) => ({ q: words(x?.q, 400), a: words(x?.a, 900) }));
+  try {
+    const reports = (await storyReports(adminDb(), id(storyId))).sort((a, b) => b.words - a.words);
+    return { ok: true, answer: await answerAboutStory(storyId, reports, q, earlier) };
+  } catch (e) { return { ok: false, message: e instanceof AiError ? e.message : 'The question could not be answered. Please try again.' }; }
 }
 
 export async function setFeedActive(form: FormData) {

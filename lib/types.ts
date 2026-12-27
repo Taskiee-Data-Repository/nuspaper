@@ -24,12 +24,8 @@ export type Analysis = {
   dropped: Dropped[];
   thin: boolean;
 };
-export type Comparison = {
-  rows: { kind: 'match' | 'softer' | 'stronger' | 'unsupported'; publisher: string; newsly: string; why: string }[];
-  leftOut: { publisher: string; why: string }[];
-};
 export type Answer = { found: boolean; sentences: Sentence[]; passages: (PassageRef & { storyId: string; headline: string })[]; note?: string };
 export type AnalysisRow = {
   id: string; story_id: string; status: 'working' | 'unreviewed' | 'approved' | 'removed'; provider: string | null; model: string | null;
-  payload: Analysis; comparison: Comparison | null; source_fingerprint: string; started_at: string;
+  payload: Analysis; source_fingerprint: string; started_at: string;
 };

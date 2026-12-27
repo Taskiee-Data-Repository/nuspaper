@@ -273,10 +273,6 @@ insert into public.sources (id, publisher, section, url, kind, category, followe
  ('inc42', 'Inc42', 'Startups', 'https://inc42.com/feed/', 'press', 'startups', false, 20, 'Check terms before any public use')
 on conflict (id) do nothing;
 
-insert into public.collections (name) values
- ('CFA preparation'), ('Corporate finance'), ('Indian economy'), ('Global markets')
-on conflict (name) do nothing;
-
 select 'Newsly database is ready' as result,
        (select count(*) from public.sources) as feeds,
        (select email from public.app_owner) as owner;

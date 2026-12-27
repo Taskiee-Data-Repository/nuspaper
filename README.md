@@ -4,7 +4,7 @@ A private newspaper for one reader. Every story is a complete English article wi
 
 - **Full article** shows the publisher's whole article, unchanged. Subscriber-only pages and sites whose `robots.txt` refuses readers are not opened; those appear only as links under More headlines.
 - **Nuspaper's version** is a full story written by AI from that text alone, ready ahead of time for top stories and written automatically when you open any other. Code removes any sentence with a figure, date or name that is not in the source.
-- **Compare** shows both side by side, so you can approve Nuspaper's version or keep only the original.
+- **Ask about this story** answers questions from the open article, and labels its own reasoning.
 
 Built with Next.js, Supabase, Gemini and Groq (backup). It is meant for personal, non-commercial use.
 
@@ -60,6 +60,6 @@ npm test
 | `lib/prepare.ts` | Fetches full articles, translates important official releases, writes stories ahead |
 | `lib/sort.ts` | Categories, places and story grouping, without AI |
 | `lib/check.ts` | Checks on figures, dates and names |
-| `lib/analysis.ts` | AI instructions and the wording comparison |
+| `lib/analysis.ts` | AI instructions and answers |
 | `lib/ai.ts` | Gemini, Groq backup and daily limits |
 | `lib/collect.ts` | The news collection run |

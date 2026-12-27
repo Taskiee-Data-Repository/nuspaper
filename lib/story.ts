@@ -20,7 +20,7 @@ export async function loadStory(id: string) {
   const print = storyFingerprint(full);
   const current = rows.find((r) => r.source_fingerprint === print) ?? null;
   // An older version stays readable while a new one is written from newer reports.
-  const row = current ?? rows.find((r) => r.status !== 'removed') ?? null;
+  const row = current ?? rows[0] ?? null;
   const lead = reports.find((r) => r.id === story.lead_id) ?? full[0] ?? reports[0];
-  return { story: { ...story, headline: (story.title ?? lead.headline) as string }, reports, lead, complete: full.length > 0, row, removed: current?.status === 'removed', needsWriting: full.length > 0 && !current };
+  return { story: { ...story, headline: (story.title ?? lead.headline) as string }, reports, lead, complete: full.length > 0, row, needsWriting: full.length > 0 && !current };
 }

@@ -1,6 +1,6 @@
 import 'server-only';
 import { AiError, aiReady } from './ai';
-import { analyse, compare, pickImportant, storyFingerprint, translate } from './analysis';
+import { analyse, pickImportant, storyFingerprint, translate } from './analysis';
 import { storyReports } from './data';
 import { AGENT, blockText, countWords, languageOf, LANGUAGES, readPage, robotsAllow, toBlocks, type Block, type Page } from './page';
 import { adminDb, must } from './supabase';
@@ -188,14 +188,6 @@ export async function explainStory(story: string, opts: { tier?: 'deep' | 'light
     return { ok: false, message: e instanceof AiError ? e.message : 'This version could not be written just now.' };
   }
 }
-export async function compareStory(analysisId: string): Promise<Explained> {
-  const db = adminDb();
-  const { data } = await db.from('analyses').select('id,payload,comparison').eq('id', analysisId).maybeSingle();
-  if (!data) return { ok: false, message: 'That version no longer exists.' };
-  if (data.comparison) return { ok: true };
-  try { must(await db.from('analyses').update({ comparison: await compare(data.payload) }).eq('id', data.id)); return { ok: true }; } catch (e) { return { ok: false, message: (e as Error).message }; }
-}
-
 export type Prepared = { read: number; left: number; written: number; note?: string };
 /** Reads full articles, translates important official releases, then writes the top stories ahead of time. */
 export async function prepareNews(budgetMs: number, write = 5): Promise<Prepared> {

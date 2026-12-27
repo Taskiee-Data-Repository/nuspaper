@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from 'react';
-import { addNote, ask, collectNow, review, saveProgress, toggleSave, type Result } from '@/app/actions';
+import { addNote, ask, askStory, collectNow, saveProgress, type Result } from '@/app/actions';
+import { indianVoice, keepSpeed, savedSpeed, SpeedRow } from './listen';
 import { Photo } from './photo';
 import type { Sentence } from '@/lib/check';
 import { LEVELS, MAP_LEVELS, QUESTIONS, type Analysis, type Answer, type LevelKey } from '@/lib/types';
@@ -41,28 +42,6 @@ export function Nav() {
   );
 }
 
-export function SaveButton({ id, saved }: { id: string; saved: boolean }) {
-  const [on, setOn] = useState(saved);
-  const [busy, start] = useTransition();
-  return (
-    <button className="icon-btn" aria-pressed={on} aria-label={on ? 'Remove bookmark' : 'Bookmark'} disabled={busy}
-      onClick={() => { const next = !on; setOn(next); start(async () => { try { if (!(await toggleSave(id, next)).ok) setOn(!next); } catch { setOn(!next); } }); }}>
-      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg>
-    </button>
-  );
-}
-
-export function ActionButton({ run, children, busyText, className = 'btn', quiet }: { run: () => Promise<Result>; children: ReactNode; busyText: string; className?: string; quiet?: boolean }) {
-  const [busy, start] = useTransition();
-  const [msg, setMsg] = useState<Result | null>(null);
-  const router = useRouter();
-  return (
-    <div className="stack" style={{ gap: 6 }}>
-      <button className={className} disabled={busy} onClick={() => { setMsg(null); start(async () => { try { const r = await run(); setMsg(r); if (r.ok) router.refresh(); } catch { setMsg({ ok: false, message: FAILED }); } }); }}>{busy ? busyText : children}</button>
-      {msg?.message && (!quiet || !msg.ok) && <p role="status" className={msg.ok ? 'quiet' : 'error'}>{msg.message}</p>}
-    </div>
-  );
-}
 type Prep = { read: number; left: number; written: number; error?: string };
 const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -123,17 +102,6 @@ export function PrepareStatus({ waiting, start }: { waiting: number; start: bool
   return <div className="note-box prep" role="status">{j.failed ? <strong className="error">{j.failed}</strong> : <strong>{j.busy}</strong>}{start && !j.failed && <p>{waiting} stories are being prepared. Each one appears here as soon as its complete article and photo are ready.</p>}</div>;
 }
 
-export const ActionRestore = ({ id }: { id: string }) => <ActionButton run={() => review(id, 'unreviewed')} busyText="Restoring…" className="btn small" quiet>Show Nuspaper’s version again</ActionButton>;
-export function ReviewButtons({ id, status }: { id: string; status: string }) {
-  if (status === 'approved') return <ActionButton run={() => review(id, 'unreviewed')} busyText="Saving…" className="btn full" quiet>Undo approval</ActionButton>;
-  return (
-    <div className="pair">
-      <ActionButton run={() => review(id, 'removed')} busyText="Saving…" className="btn full" quiet>Keep original only</ActionButton>
-      <ActionButton run={() => review(id, 'approved')} busyText="Saving…" className="btn solid full" quiet>Approve</ActionButton>
-    </div>
-  );
-}
-
 export function Sentences({ list, passages }: { list: Sentence[]; passages: { id: number; publisher: string; text: string }[] }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
@@ -190,38 +158,34 @@ export function OurVersion({ a, storyId }: { a: Analysis; storyId: string }) {
   );
 }
 
-const TABS = [['original', 'Full article'], ['nuspaper', 'Nuspaper’s version'], ['compare', 'Compare']] as const;
+const TABS = [['original', 'Full article'], ['nuspaper', 'Nuspaper’s version']] as const;
 export type Tab = (typeof TABS)[number][0];
-/** Switches instantly between the versions, and writes ours in the background if it is not there yet. */
-export function StoryTabs({ id, start, original, ours, compare, needsWriting, versionId, needsCompare }: { id: string; start: Tab; original: ReactNode; ours: ReactNode; compare: ReactNode; needsWriting: boolean; versionId: string | null; needsCompare: boolean }) {
+/** Switches instantly between the two versions, and writes ours in the background if it is not there yet. */
+export function StoryTabs({ id, start, original, ours, needsWriting }: { id: string; start: Tab; original: ReactNode; ours: ReactNode; needsWriting: boolean }) {
   const [tab, setTab] = useState<Tab>(start);
   const [error, setError] = useState('');
-  const [checkError, setCheckError] = useState('');
   const router = useRouter();
   const bar = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const wrote = useRef(false);
-  const checked = useRef('');
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-
-  const call = useCallback(async (url: string, fail: (m: string) => void) => {
-    fail('');
+  const write = useCallback(async () => {
+    setError('');
     for (let n = 0; n < 25 && alive.current; n++) {
       let r: { ok: boolean; busy?: boolean; message?: string };
-      try { r = await (await fetch(url, { method: 'POST' })).json(); } catch { r = { ok: false, message: FAILED }; }
+      try { r = await (await fetch(`/api/story/${id}/prepare`, { method: 'POST' })).json(); } catch { r = { ok: false, message: FAILED }; }
       if (!alive.current) return;
       if (r.ok) { router.refresh(); return; }
-      if (!r.busy) { fail(r.message ?? FAILED); return; }
+      if (!r.busy) { setError(r.message ?? FAILED); return; }
       await pause(5000);
     }
-  }, [router]);
-  const write = useCallback(() => call(`/api/story/${id}/prepare`, setError), [call, id]);
-  const check = useCallback(() => call(`/api/story/${id}/prepare?compare=${versionId}`, setCheckError), [call, id, versionId]);
+  }, [router, id]);
   useEffect(() => { if (needsWriting && !wrote.current) { wrote.current = true; write(); } }, [needsWriting, write]);
-  useEffect(() => { if (tab === 'compare' && versionId && needsCompare && !needsWriting && checked.current !== versionId) { checked.current = versionId; check(); } }, [tab, versionId, needsCompare, needsWriting, check]);
 
   const go = (t: Tab) => {
+    if (t === tab) return;
     setTab(t);
+    dispatchEvent(new Event('nuspaper-tab'));
     const q = new URLSearchParams(location.search);
     if (t === 'original') q.delete('tab'); else q.set('tab', t);
     history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}`);
@@ -237,39 +201,38 @@ export function StoryTabs({ id, start, original, ours, compare, needsWriting, ve
       <div className="panes">
         <div role="tabpanel" id="pane-original" aria-labelledby="tab-original" hidden={tab !== 'original'}>{original}</div>
         <div role="tabpanel" id="pane-nuspaper" aria-labelledby="tab-nuspaper" hidden={tab !== 'nuspaper'}>{ours && needsWriting && <p className="quiet" role="status" style={{ marginBottom: 12 }}>A newer report has come in. {error ? <>It could not be added yet. <button className="cite" onClick={write}>Try again</button></> : 'This version is being updated.'}</p>}{ours ?? waiting}</div>
-        <div role="tabpanel" id="pane-compare" aria-labelledby="tab-compare" hidden={tab !== 'compare'}>{ours ? <>{needsCompare && <div className="note-box" role="status" style={{ marginBottom: 14 }}>{checkError ? <><p>{checkError}</p><div><button className="btn small" onClick={check}>Try again</button></div></> : <p>Checking the wording line by line…</p>}</div>}{compare}</> : waiting}</div>
       </div>
     </>
   );
 }
 
-/** Reads the open version aloud with the device's own voice. */
-export function ListenButton() {
-  const [on, setOn] = useState(false);
-  const [can, setCan] = useState(false);
-  const run = useRef(0);
-  useEffect(() => { setCan('speechSynthesis' in window); return () => { run.current++; window.speechSynthesis?.cancel(); }; }, []);
-  if (!can) return null;
-  const stop = () => { run.current++; speechSynthesis.cancel(); setOn(false); };
-  const play = () => {
-    const pane = document.querySelector('[role=tabpanel]:not([hidden]) .article');
-    const words = [...(pane?.querySelectorAll('p,h2,li,blockquote') ?? [])].filter((e) => !e.closest('.source')).map((e) => (e as HTMLElement).innerText);
-    const parts = [document.querySelector('h1')?.innerText ?? '', ...words].flatMap((x) => x.match(/[^.!?]+[.!?]*\s*/g) ?? []).map((x) => x.trim()).filter(Boolean);
-    const mine = ++run.current;
-    const voice = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-') === 'en-IN');
-    let n = 0;
-    const next = () => {
-      if (mine !== run.current) return;
-      if (n >= parts.length) { setOn(false); return; }
-      const u = new SpeechSynthesisUtterance(parts[n++]);
-      u.lang = 'en-IN'; if (voice) u.voice = voice;
-      u.onend = next;
-      u.onerror = (e) => { if (mine === run.current && e.error !== 'interrupted' && e.error !== 'canceled') setOn(false); };
-      speechSynthesis.speak(u);
-    };
-    speechSynthesis.cancel(); setOn(true); next();
+const PROMPTS = ['Explain this in simpler words', 'Give me a practical example', 'What are the financial implications?', 'Challenge the argument', 'What should I look into next?'];
+/** Questions about the story you are reading, with follow-ups. */
+export function StoryAsk({ id }: { id: string }) {
+  const [q, setQ] = useState('');
+  const [thread, setThread] = useState<{ q: string; a?: Answer; error?: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const send = async (text: string) => {
+    const question = text.trim();
+    if (!question || busy) return;
+    const before = thread.filter((t) => t.a?.found).slice(-2).map((t) => ({ q: t.q, a: t.a!.sentences.map((s) => s.text).join(' ') }));
+    setBusy(true); setQ(''); setThread((t) => [...t, { q: question }]);
+    let done: { a?: Answer; error?: string };
+    try { const r = await askStory(id, question, before); done = r.ok ? { a: r.answer } : { error: r.message }; } catch { done = { error: FAILED }; }
+    setThread((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, ...done } : x)));
+    setBusy(false);
   };
-  return <button className="listen" onClick={on ? stop : play}><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={on ? 'M6 5h12v14H6z' : 'M7 4l13 8-13 8z'} /></svg>{on ? 'Stop' : 'Listen'}</button>;
+  return (
+    <section className="panel ask-story">
+      <h2>Ask about this story</h2>
+      {thread.map((t, i) => <div key={i} className="stack" style={{ gap: 10 }}><div className="bubble">{t.q}</div><div aria-live="polite">{t.error ? <p className="error">{t.error}</p> : !t.a ? <p className="quiet">Reading the story and checking the answer…</p> : t.a.found ? <><Sentences list={t.a.sentences} passages={t.a.passages} />{t.a.note && <p className="quiet">{t.a.note}</p>}</> : <p>{t.a.note}</p>}</div></div>)}
+      <div className="prompts">{PROMPTS.filter((x) => !thread.some((t) => t.q === x)).map((x) => <button key={x} className="chip" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
+      <form className="ask-bar" onSubmit={(e) => { e.preventDefault(); send(q); }}>
+        <input className="field" aria-label="Your question about this story" placeholder="Ask anything about it" value={q} maxLength={400} onChange={(e) => setQ(e.target.value)} />
+        <button className="btn solid" aria-label="Send question about this story" disabled={busy || !q.trim()}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7" /></svg></button>
+      </form>
+    </section>
+  );
 }
 
 export function NoteTool({ storyId }: { storyId: string }) {
@@ -367,7 +330,7 @@ export function Briefing({ items }: { items: BriefItem[] }) {
   const [rate, setRate] = useState(1);
   const [can, setCan] = useState(true);
   const run = useRef(0);
-  useEffect(() => { setCan('speechSynthesis' in window); return () => { run.current++; window.speechSynthesis?.cancel(); }; }, []);
+  useEffect(() => { setCan('speechSynthesis' in window); setRate(savedSpeed()); return () => { run.current++; window.speechSynthesis?.cancel(); }; }, []);
   const speak = (i: number, r = rate) => {
     const synth = window.speechSynthesis;
     const mine = ++run.current;
@@ -377,7 +340,7 @@ export function Briefing({ items }: { items: BriefItem[] }) {
     const s = items[i];
     // Short pieces, because some phones stop speaking a long one part-way.
     const parts = [`${s.category}. ${s.headline}.`, ...(s.excerpt.match(/[^.!?]+[.!?]*/g) ?? []).map((x) => x.trim()).filter(Boolean), `Reported by ${s.publisher}.`];
-    const voice = synth.getVoices().find((v) => v.lang.replace('_', '-') === 'en-IN');
+    const voice = indianVoice();
     let n = 0;
     const next = () => {
       if (mine !== run.current) return;
@@ -391,19 +354,18 @@ export function Briefing({ items }: { items: BriefItem[] }) {
     next();
   };
   const stop = () => { run.current++; window.speechSynthesis.cancel(); setPlaying(false); };
-  const faster = () => { const list = [1, 1.2, 1.5, 0.8]; const r = list[(list.indexOf(rate) + 1) % list.length]; setRate(r); if (playing) speak(at, r); };
+  const pick = (r: number) => { setRate(r); keepSpeed(r); if (playing) speak(at, r); };
   return (
     <div className="stack wide">
       {can ? (
         <section className="player" aria-label="Audio briefing">
           <div className="steps" role="img" aria-label={`Story ${at + 1} of ${items.length}`}>{items.map((s, i) => <i key={s.id} className={i < at || (i === at && playing) ? 'done' : ''} />)}</div>
           <div className="player-buttons">
-            <button onClick={faster} aria-label={`Speed ${rate} times`}>{rate}x</button>
             <button onClick={() => speak(Math.max(0, at - 1))} aria-label="Previous story">Back</button>
             <button className="play" onClick={() => (playing ? stop() : speak(at))} aria-label={playing ? 'Pause' : 'Play'}><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z'} /></svg></button>
             <button onClick={() => speak(at + 1)} aria-label="Next story">Next</button>
-            <button onClick={() => { stop(); setAt(0); }} aria-label="Start again">Reset</button>
           </div>
+          <SpeedRow speed={rate} onPick={pick} />
           <p className="quiet">Read by your device’s own voice, so it uses no AI. It may stop when the phone locks.</p>
         </section>
       ) : <p className="note-box">This browser cannot read aloud. The stories are below.</p>}

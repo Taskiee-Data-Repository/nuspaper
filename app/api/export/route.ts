@@ -9,7 +9,7 @@ export async function GET() {
     db.from('saved_stories').select('saved_at,collections(name),stories(headline,category,articles(headline,url,body,published_at,sources(publisher)))'),
     db.from('notes').select('quote,note,created_at,stories(headline)'),
     db.from('collections').select('name'), db.from('follows').select('label,kind,terms'),
-    db.from('analyses').select('status,payload,comparison,model,stories(headline)').eq('status', 'approved'),
+    db.from('analyses').select('payload,model,stories!inner(headline,saved_stories!inner(story_id))').neq('status', 'working'),
     db.from('questions').select('question,mode,answer,created_at'), db.from('settings').select('*'),
   ]);
   const file = { made_at: new Date().toISOString(), saved: must<unknown>(saved), notes: must<unknown>(notes), collections: must<unknown>(collections), follows: must<unknown>(follows), analyses: must<unknown>(analyses), questions: must<unknown>(questions), settings: must<unknown>(settings) };

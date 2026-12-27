@@ -90,7 +90,7 @@ export async function countWaiting(db: SupabaseClient): Promise<number> {
 }
 /** The first checked key point of each story that already has a Nuspaper version, in the order given. */
 export async function briefPoints(db: SupabaseClient, stories: StoryCard[]): Promise<{ id: string; text: string }[]> {
-  const rows = must(await db.from('analyses').select('story_id,status,started_at,points:payload->points').in('story_id', stories.map((s) => s.id)).in('status', ['unreviewed', 'approved']).order('started_at', { ascending: false })) as { story_id: string; points: { text: string; label: string }[] | null }[];
+  const rows = must(await db.from('analyses').select('story_id,status,started_at,points:payload->points').in('story_id', stories.map((s) => s.id)).neq('status', 'working').order('started_at', { ascending: false })) as { story_id: string; points: { text: string; label: string }[] | null }[];
   return stories.flatMap((s) => { const t = rows.find((r) => r.story_id === s.id && r.points)?.points?.find((p) => p.label === 'fact')?.text; return t ? [{ id: s.id, text: t }] : []; });
 }
 /** The newest photo in each category, for the Explore page. */
