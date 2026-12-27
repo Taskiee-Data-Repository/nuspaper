@@ -4,14 +4,15 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
+import { supabaseUrl } from './env';
 
 export const env = {
-  url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
-  publishable: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
-  secret: process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
+  url: supabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL) ?? '',
+  publishable: (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim(),
+  secret: (process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim(),
 };
 export const missingEnv = () =>
-  [!env.url && 'NEXT_PUBLIC_SUPABASE_URL', !env.publishable && 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', !env.secret && 'SUPABASE_SECRET_KEY'].filter(Boolean) as string[];
+  [!env.url && (process.env.NEXT_PUBLIC_SUPABASE_URL ? 'NEXT_PUBLIC_SUPABASE_URL (it should look like https://yourprojectid.supabase.co)' : 'NEXT_PUBLIC_SUPABASE_URL'), !env.publishable && 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', !env.secret && 'SUPABASE_SECRET_KEY'].filter(Boolean) as string[];
 
 /** Reads as the signed-in person, so the database rules apply. */
 export const userDb = cache(async () => {

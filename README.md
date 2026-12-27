@@ -22,7 +22,7 @@ Import the repository and add these environment variables before deploying:
 
 | Name | Where to find it |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project settings: Project URL |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project settings: Project URL, such as `https://yourprojectid.supabase.co` (not the dashboard link) |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase API keys: publishable key (the older anon key also works) |
 | `SUPABASE_SECRET_KEY` | Supabase API keys: secret key (the older service_role key also works) |
 | `GEMINI_API_KEY` | Google AI Studio |

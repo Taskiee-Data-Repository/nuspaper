@@ -17,7 +17,7 @@ const words = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 export async function signIn(_: unknown, form: FormData): Promise<{ message: string }> {
   const db = await userDb();
   const { error } = await db.auth.signInWithPassword({ email: words(form.get('email'), 200), password: String(form.get('password') ?? '') });
-  if (error) return { message: /invalid/i.test(error.message) ? 'That email or password is not right.' : error.message };
+  if (error) return { message: /invalid/i.test(error.message) ? 'That email or password is not right.' : /JSON|fetch failed/i.test(error.message) ? 'Supabase could not be reached. Check NEXT_PUBLIC_SUPABASE_URL in Vercel, then redeploy.' : error.message };
   redirect('/');
 }
 export async function signOut() {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseFeed, parseFeedDate, htmlToText, cleanUrl } from '../lib/feed.ts';
 import { sameStory, sortCategory, isOutOfScope, findPlaces } from '../lib/sort.ts';
 import { findProblem, findNumbers, splitSentences, ADVICE } from '../lib/check.ts';
+import { supabaseUrl } from '../lib/env.ts';
 
 const now = new Date('2026-12-27T12:00:00Z');
 
@@ -93,4 +94,11 @@ test('helpers', () => {
   assert.ok(ADVICE.test('Should I buy Infosys shares?'));
   assert.ok(ADVICE.test('Which stocks are good to buy now'));
   assert.ok(!ADVICE.test('Why did Kaveri Foods buy two brands?'));
+});
+
+test('Supabase address: common copy mistakes are corrected', () => {
+  const id = 'abcdefghijklmnopqrst', good = `https://${id}.supabase.co`;
+  for (const s of [good, `${good}/`, ` ${good} `, `"${good}"`, `${good}/rest/v1/`, `${id}.supabase.co`, id, `https://supabase.com/dashboard/project/${id}`, `https://supabase.com/dashboard/project/${id}/settings/api`])
+    assert.equal(supabaseUrl(s), good, s);
+  for (const s of ['', undefined, 'https://supabase.com/dashboard/org/x', 'https://nuspaper.vercel.app', 'nuspaper', 'https://nuspaper.supabase.co']) assert.equal(supabaseUrl(s), null, String(s));
 });
