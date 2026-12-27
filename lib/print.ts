@@ -2,12 +2,14 @@
 // AI (or the fallback below) only says which numbered blocks belong together.
 import type { Block } from './page.ts';
 
-export type Item = { s: string; x: number; y: number; w: number; size: number; bold?: boolean };
+/** face is the type family, when the file names it. */
+export type Item = { s: string; x: number; y: number; w: number; size: number; bold?: boolean; face?: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type RawPage = { n: number; w: number; h: number; items: Item[]; photos: Box[] };
-export type Line = Box & { size: number; bold: boolean; s: string; base: number };
-export type TextBlock = Box & { id: number; size: number; bold: boolean; lines: Line[]; words: number };
-export type PrintPage = { n: number; w: number; h: number; blocks: TextBlock[]; photos: (Box & { id: number })[]; body: number };
+export type Line = Box & { size: number; bold: boolean; s: string; base: number; face: string };
+export type TextBlock = Box & { id: number; size: number; bold: boolean; lines: Line[]; words: number; boxed: boolean };
+/** seen: the words were recognised from a picture, so they may hold small mistakes. */
+export type PrintPage = { n: number; w: number; h: number; blocks: TextBlock[]; photos: (Box & { id: number })[]; body: number; seen?: boolean };
 
 export const SECTIONS = [
   ['economy', 'Economy', 'economy'], ['business', 'Business', 'business'], ['markets', 'Markets', 'markets'], ['international', 'International', 'global'],
@@ -16,7 +18,7 @@ export const SECTIONS = [
 export type SectionKey = (typeof SECTIONS)[number][0];
 export type Part = { headline: number[]; deck: number[]; byline: number[]; body: number[]; captions: number[]; photo: number; graphic: number[]; section: SectionKey | 'other'; importance: number; continues_on: number; continued_from: number };
 export type Arrangement = { articles: Part[]; not_news: number[] };
-export type PrintArticle = { headline: string; deck: string; author: string; blocks: Block[]; words: number; page: number; section: SectionKey | 'other'; importance: number; photo: Box | null; caption: string; graphic: Box | null; continuesOn: number; continuedFrom: number };
+export type PrintArticle = { headline: string; deck: string; author: string; blocks: Block[]; words: number; page: number; section: SectionKey | 'other'; importance: number; photo: Box | null; caption: string; graphic: Box | null; continuesOn: number; continuedFrom: number; jump: string; also?: number };
 
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
 const union = (b: Box[]): Box => { const x = Math.min(...b.map((i) => i.x)), y = Math.min(...b.map((i) => i.y)); return { x, y, w: Math.max(...b.map((i) => i.x + i.w)) - x, h: Math.max(...b.map((i) => i.y + i.h)) - y }; };
@@ -33,7 +35,7 @@ export function toLines(items: Item[]): Line[] {
       l.s += (gap > 0.13 * i.size && !/\s$/.test(l.s) && !/^\s/.test(i.s) ? ' ' : '') + i.s;
       l.right = Math.max(l.right, i.x + i.w); l.w = l.right - l.x;
       if (i.size > l.size) { l.h += i.size - l.size; l.y -= i.size - l.size; l.size = i.size; }
-    } else lines.push({ x: i.x, y: i.y - i.size * 0.8, w: i.w, h: i.size, size: i.size, bold: !!i.bold, s: i.s, base: i.y, right: i.x + i.w });
+    } else lines.push({ x: i.x, y: i.y - i.size * 0.8, w: i.w, h: i.size, size: i.size, bold: !!i.bold, face: i.face ?? '', s: i.s, base: i.y, right: i.x + i.w });
   }
   // Justified lines can have very wide word spaces. Pieces of a row are joined again unless a column begins between them:
   // a place where several nearby lines all start.
@@ -54,6 +56,10 @@ export function toPage(raw: RawPage): PrintPage {
   for (const l of lines) { const k = Math.round(l.size * 2) / 2; bySize.set(k, (bySize.get(k) ?? 0) + l.s.length); }
   const body = [...bySize].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 9;
 
+  const faces = new Map<string, number>();
+  for (const l of lines) if (Math.abs(l.size - body) < body * 0.12) faces.set(l.face, (faces.get(l.face) ?? 0) + l.s.length);
+  const main = [...faces].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+
   // A large first letter belongs to the paragraph beside it.
   for (const cap of lines.filter((l) => /^["“‘]?[A-Z]$/.test(l.s) && l.size > body * 1.8)) {
     const first = lines.filter((l) => l !== cap && l.size < body * 1.4 && l.x > cap.x && l.x - (cap.x + cap.w) < body * 1.5 && l.base > cap.y - body && l.base < cap.base + body * 0.5).sort((a, b) => a.base - b.base)[0];
@@ -67,7 +73,8 @@ export function toPage(raw: RawPage): PrintPage {
       const last = b.lines.at(-1)!;
       const d = l.base - last.base;
       if (d < 0.5 * l.size || d > 1.6 * Math.max(l.size, last.size) || Math.abs(l.size - last.size) > 0.12 * Math.max(l.size, last.size)) continue;
-      if (l.size < body * 1.3 && l.bold !== last.bold) continue;
+      // A story often opens with a few words in bold or another face, so only whole later lines are held apart.
+      if (l.size < body * 1.3 && (l.bold !== last.bold || l.face !== last.face) && !(b.lines.length <= 2 && l.face === main)) continue;
       const over = Math.min(l.x + l.w, b.right) - Math.max(l.x, b.x);
       if (over < 0.7 * Math.min(l.w, b.right - b.x)) continue;
       if (l.size < body * 1.3 && Math.abs(l.x - b.x) > 3.2 * l.size) continue;
@@ -75,7 +82,7 @@ export function toPage(raw: RawPage): PrintPage {
     }
     if (best) { best.lines.push(l); best.x = Math.min(best.x, l.x); best.right = Math.max(best.right, l.x + l.w); } else open.push({ lines: [l], x: l.x, right: l.x + l.w });
   }
-  const blocks = open.map((b) => ({ ...union(b.lines), id: 0, size: b.lines[0].size, bold: b.lines[0].bold, lines: b.lines, words: count(b.lines.map((l) => l.s).join(' ')) }))
+  const blocks = open.map((b) => ({ ...union(b.lines), id: 0, size: b.lines[0].size, bold: b.lines[0].bold, lines: b.lines, words: count(b.lines.map((l) => l.s).join(' ')), boxed: !!main && b.lines[0].size < body * 1.4 && b.lines.filter((l) => l.face !== main).length > b.lines.length * 0.6 }))
     .sort((a, b) => a.y - b.y || a.x - b.x).map((b, i) => ({ ...b, id: i + 1 }));
   const area = raw.w * raw.h;
   const photos = raw.photos.filter((p) => p.w * p.h > area * 0.004 && p.w > 50 && p.h > 40 && p.w * p.h < area * 0.7).map((p, i) => ({ ...p, id: i + 1 }));
@@ -93,7 +100,7 @@ export function describe(p: PrintPage, max = 22000): string {
   const row = (b: TextBlock, a: number, z: number) => {
     const w = b.lines.map((l) => l.s).join(' ').split(/\s+/);
     const text = w.length <= a + z + 3 ? w.join(' ') : `${w.slice(0, a).join(' ')} … ${w.slice(-z).join(' ')}`;
-    return `${b.id} | x${Math.round(b.x * sx)} y${Math.round(b.y * sy)} w${Math.round(b.w * sx)} h${Math.round(b.h * sy)} | ${b.size.toFixed(0)}pt${b.bold ? ' bold' : ''} | ${b.words} words | ${text}`;
+    return `${b.id} | x${Math.round(b.x * sx)} y${Math.round(b.y * sy)} w${Math.round(b.w * sx)} h${Math.round(b.h * sy)} | ${b.size.toFixed(0)}pt${b.bold ? ' bold' : ''}${b.boxed ? ' box type' : ''} | ${b.words} words | ${text}`;
   };
   const photos = p.photos.map((f) => `P${f.id} | x${Math.round(f.x * sx)} y${Math.round(f.y * sy)} w${Math.round(f.w * sx)} h${Math.round(f.h * sy)}`);
   for (const [a, z, min] of [[14, 9, 1], [10, 6, 1], [8, 5, 2], [6, 4, 4]] as const) {
@@ -104,7 +111,7 @@ export function describe(p: PrintPage, max = 22000): string {
 }
 
 // ---------------------------------------------------------------- joining the printed words
-const PREFIX = new Set('non long short high low mid multi co self well year ex pre post all half full cross inter so on off year-on month first second third one two three four five six seven eight nine ten large small medium anti pro over under state centre world cost price debt risk tax duty record market export import'.split(' '));
+const PREFIX = new Set('non long short high low mid multi self well year post half full cross year-on month first second third one two three four five six seven eight nine ten large small medium anti state centre world cost price debt risk tax duty record market export import'.split(' '));
 /** Rejoins words that were split at the end of a printed line. */
 export function joinLines(lines: string[], known: Set<string> = new Set()): string {
   let out = '';
@@ -142,6 +149,8 @@ function paragraphs(b: TextBlock, known: Set<string>): string[] {
   });
   return out.map((p) => joinLines(p, known)).filter(Boolean);
 }
+/** "Public Finance ▶▶ 7": a few key words and the page where the story goes on. Recognition often reads the arrows as other marks. */
+const ARROW = /^(.{3,60}?)[\s.]*(?:[▶►»>›)}\]]|&gt;|pp|bb|PP|DP|DD|W|\*){1,4}\s*[:.]?\s*(\d{1,2})$/;
 const JUMP = /(?:▶+|►+|>>|»)?\s*(?:continued|turn|see|more)\s+(?:on|to)\s+(?:page|p|pg)\.?\s*(\d+)\s*(?:▶+|►+|»)?$/i;
 const JUMPED = /^(?:continued\s+from|from)\s+(?:page|p|pg)\.?\s*(\d+)\s*[:.]?\s*/i;
 
@@ -150,7 +159,9 @@ export function compose(p: PrintPage, a: Arrangement, known: Set<string>): { art
   const byId = new Map(p.blocks.map((b) => [b.id, b]));
   const used = new Set<number>();
   const take = (ids: number[]) => ids.flatMap((id) => { const b = byId.get(id); if (!b || used.has(id)) return []; used.add(id); return [b]; });
-  const text = (list: TextBlock[]) => joinLines(list.flatMap((b) => b.lines.map((l) => l.s)), known);
+  // Bullets are read as odd marks.
+  const bare = (x: string) => x.replace(/^[®©●•■►▪◆*]\s*(?=[\p{Lu}\p{N}₹"“‘'])/u, '');
+  const text = (list: TextBlock[]) => bare(joinLines(list.flatMap((b) => b.lines.map((l) => l.s)), known));
   const articles: PrintArticle[] = [];
   const taken = new Set<number>();
   for (const part of a.articles) {
@@ -158,15 +169,17 @@ export function compose(p: PrintPage, a: Arrangement, known: Set<string>): { art
     const headline = text(take(part.headline)), deck = text(take(part.deck)), byline = text(take(part.byline)), caption = text(take(part.captions));
     const body = take(part.body);
     if (graphic.length) take(graphic.map((b) => b.id));
-    let continuesOn = part.continues_on, continuedFrom = part.continued_from;
+    let continuesOn = part.continues_on, continuedFrom = part.continued_from, jump = '';
     const blocks: Block[] = deck ? [{ t: 'p', x: deck }] : [];
     // Where a paper indents its paragraphs, a column that starts without an indent carries on the last paragraph.
     const indented = body.some((b) => b.lines.slice(1).some((l) => indents(b, l)));
     for (const b of body) {
       let first = true;
+      const arrow = b.words <= 8 ? text([b]).match(ARROW) : null;
+      if (arrow && Number(arrow[2]) > p.n) { continuesOn ||= Number(arrow[2]); jump = arrow[1]; continue; }
       const heading = b.words <= 12 && b.lines.length <= 3 && (b.size > p.body * 1.12 || b.bold) && !/[.,;]$/.test(b.lines.at(-1)!.s);
       for (const raw of heading ? [text([b])] : paragraphs(b, known)) {
-        let x = raw;
+        let x = bare(raw);
         const from = x.match(JUMPED), to = x.match(JUMP);
         if (from) { continuedFrom ||= Number(from[1]); x = x.slice(from[0].length); }
         if (to) { continuesOn ||= Number(to[1]); x = x.slice(0, -to[0].length).trim(); }
@@ -194,7 +207,7 @@ export function compose(p: PrintPage, a: Arrangement, known: Set<string>): { art
     const pad = p.body * 0.9;
     articles.push({
       headline, deck, author: byline.replace(/^by\s+/i, '').replace(/\s*[|•]\s*/g, ', ').slice(0, 90), blocks, words, page: p.n, section: part.section, importance: part.importance, photo, caption,
-      graphic: g && g.h > 40 && g.w > 60 ? { x: Math.max(0, g.x - pad), y: Math.max(0, g.y - pad), w: Math.min(p.w - Math.max(0, g.x - pad), g.w + 3.5 * pad), h: Math.min(p.h - Math.max(0, g.y - pad), g.h + 2 * pad) } : null, continuesOn, continuedFrom,
+      graphic: g && g.h > 40 && g.w > 60 ? { x: Math.max(0, g.x - pad), y: Math.max(0, g.y - pad), w: Math.min(p.w - Math.max(0, g.x - pad), g.w + 3.5 * pad), h: Math.min(p.h - Math.max(0, g.y - pad), g.h + 2 * pad) } : null, continuesOn, continuedFrom, jump,
     });
   }
   const ignored = new Set(a.not_news);
@@ -209,12 +222,12 @@ export function joinPages(list: PrintArticle[]): PrintArticle[] {
   for (const r of rest) {
     const options = firsts.filter((f) => f.page === r.continuedFrom && (!f.continuesOn || f.continuesOn === r.page));
     const words = key(`${r.headline} ${'x' in (r.blocks[0] ?? {}) ? (r.blocks[0] as { x: string }).x : ''}`);
-    const score = (f: PrintArticle) => [...key(`${f.headline} ${f.deck}`)].filter((w) => words.has(w)).length + (f.continuesOn === r.page ? 1.5 : 0);
+    const score = (f: PrintArticle) => [...key(`${f.headline} ${f.deck} ${f.jump} ${f.jump}`)].filter((w) => words.has(w)).length + (f.continuesOn === r.page ? 1.5 : 0);
     const best = options.sort((a, b) => score(b) - score(a))[0];
     if (best && score(best) >= 1) {
       const last = best.blocks.at(-1), next = r.blocks[0];
       if (last?.t === 'p' && next?.t === 'p' && !ENDS.test(last.x)) { last.x = joinLines([last.x, next.x]); best.blocks.push(...r.blocks.slice(1)); } else best.blocks.push(...r.blocks);
-      best.words += r.words; best.continuesOn = 0;
+      best.words += r.words; best.continuesOn = 0; best.also = r.page;
       best.photo ??= null;
     } else if (r.headline && r.words >= 60) firsts.push(r);
   }
@@ -223,6 +236,7 @@ export function joinPages(list: PrintArticle[]): PrintArticle[] {
 
 // ---------------------------------------------------------------- without AI
 const HINTS: [RegExp, SectionKey][] = [
+  [/\b(notice|tender|auction|e-auction|borrower|corrigendum|registered office|branch office|possession)\b/i, 'other' as SectionKey],
   [/\b(cricket|football|ipl|tennis|olympic|bollywood|box office|horoscope|film)\b/i, 'other' as SectionKey],
   [/\b(sensex|nifty|shares?|stocks?|ipo|bond|yields?|rupee|mutual fund|investors?|gold|sebi)\b/i, 'markets'], [/\b(rbi|inflation|gdp|repo|fiscal|economy|bank|credit|loans?|gst|exports?|trade deficit)\b/i, 'economy'],
   [/\b(ai|chip|software|startup|tech|app|data centre|semiconductor|cyber)\b/i, 'technology'], [/\b(us|china|fed|trump|europe|uk|russia|japan|global|opec|imf)\b/i, 'international'],
@@ -239,7 +253,8 @@ export function arrangeByLayout(p: PrintPage): Arrangement {
   const decks = new Map(big.flatMap((b) => { const h = above(b); return h ? [[h.id, b.id] as const] : []; }));
   const articles: Part[] = heads.map((h) => ({ headline: [h.id], deck: decks.has(h.id) ? [decks.get(h.id)!] : [], byline: [], body: [], captions: [], photo: 0, graphic: [], section: HINTS.find(([re]) => re.test(h.lines.map((l) => l.s).join(' ')))?.[1] ?? 'business', importance: Math.min(5, Math.max(1, Math.round((h.size / p.body) * 1.4))), continues_on: 0, continued_from: 0 }));
   for (const b of p.blocks) {
-    if (isHead(b) || b.words < 4 || b.y < p.h * 0.04 || Math.abs(b.size - p.body) > p.body * 0.4) continue;
+    const goesOn = b.words <= 8 && (JUMP.test(b.lines.map((l) => l.s).join(' ')) || ARROW.test(b.lines.map((l) => l.s).join(' ')));
+    if (isHead(b) || (b.boxed && !goesOn) || (b.words < 4 && !goesOn) || b.y < p.h * 0.04 || Math.abs(b.size - p.body) > p.body * 0.4) continue;
     // The nearest headline above that covers this column.
     const i = heads.map((h, n) => ({ n, h })).filter(({ h }) => h.y + h.h <= b.y + p.body * 2 && across(h, b) > Math.min(h.w, b.w) * 0.5).sort((x, y) => (y.h.y + y.h.h) - (x.h.y + x.h.h))[0]?.n;
     if (i === undefined) continue;

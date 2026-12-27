@@ -6,7 +6,7 @@ A private newspaper for one reader. Every story is a complete English article wi
 - **Nuspaper's version** is a full story written by AI from that text alone, ready ahead of time for top stories and written automatically when you open any other. Code removes any sentence with a figure, date or name that is not in the source.
 - **Ask about this story** answers questions from the open article, and labels its own reasoning.
 
-- **Upload PDF** in a newspaper's section turns your own e-paper into complete articles. The text is read on your device, Gemini only says which numbered blocks belong together, and photos go into a private Supabase storage bucket.
+- **Upload PDF** in a newspaper's section turns your own e-paper into complete articles. The text is read on your device, Gemini only says which numbered blocks belong together, and photos go into a private Supabase storage bucket. Papers whose letters are scrambled, or whose pages are pictures, are read on your device too, which takes a few minutes and uses no Gemini. For picture papers the printed page is kept for a month, so you can check a figure.
 
 - **On every device:** next story by swipe or keys, a listening queue, highlights inside articles, notes as Word or PDF, hidden topics, offline download and a morning notification. Wide screens show the list beside the article.
 - **Looks after itself:** Vercel calls `/api/cron/daily` once a day (see `vercel.json`) to notice a stopped schedule and to keep a weekly backup. Notification keys are worked out from `CRON_SECRET`, so changing it means switching notifications on again.
@@ -64,6 +64,7 @@ npm test
 | `lib/page.ts` | Reads the full article and photo from a publisher's page, and detects language |
 | `lib/prepare.ts` | Fetches full articles, translates important official releases, writes stories ahead |
 | `lib/print.ts`, `lib/print-read.ts` | Turn a newspaper PDF page into articles, word for word |
+| `lib/print-scan.ts`, `lib/print-ocr.ts`, `lib/rupee.ts` | Read pages whose text cannot be copied: scrambled letters, or pictures |
 | `lib/print-server.ts` | Page arranging, private photos and saved editions |
 | `lib/sort.ts` | Categories, places and story grouping, without AI |
 | `lib/check.ts` | Checks on figures, dates and names |

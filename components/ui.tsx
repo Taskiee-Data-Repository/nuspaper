@@ -61,6 +61,7 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
     if (b.t === 'p') out.push(<p key={i}>{b.x}</p>);
     else if (b.t === 'h') out.push(<h2 key={i}>{b.x}</h2>);
     else if (b.t === 'q') out.push(<blockquote key={i}>{b.x}</blockquote>);
+    else if (b.t === 'img' && /^Printed page \d+$/.test(b.c ?? '')) out.push(<p key={i} className="printed"><a className="btn small" href={b.s} target="_blank" rel="noopener noreferrer">See {b.c!.toLowerCase()}</a></p>);
     else if (b.t === 'img') out.push(<Photo key={i} src={b.s} alt={b.c ?? ''} credit={b.c} className="inline" />);
     else if (b.t === 'table') out.push(<div key={i} className="table" tabIndex={0} role="region" aria-label="Table"><table><tbody>{b.r.map((r, n) => <tr key={n}>{r.map((c, m) => (n === 0 ? <th key={m} scope="col">{c}</th> : <td key={m}>{c}</td>))}</tr>)}</tbody></table></div>);
     else {

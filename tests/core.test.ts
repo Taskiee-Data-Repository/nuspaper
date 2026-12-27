@@ -246,3 +246,46 @@ test('timeline words: names are told apart from ordinary words', () => {
   assert.ok(keyWords('RBI holds repo rate').names.includes('RBI'));
   assert.deepEqual(keyWords('Prices ease for a third month').names, []);
 });
+
+// ---------------------------------------------------------------- papers whose text cannot be copied
+import * as ocr from '../lib/print-ocr.ts';
+const print = (words: string[], font = 'F') => { const codes = new Map<string, number>(); let x = 0; const at: { s: string; x: number; w: number }[] = []; const glyphs = words.flatMap((s) => { const from = x; const out = [...s].map((c) => { if (!codes.has(c)) codes.set(c, codes.size + 1); const g = { font, code: codes.get(c)!, x, y: 100, w: 6, size: 12, bold: false, known: '' }; x += 6; return g; }); at.push({ s, x: from, w: x - from }); x += 4; return out; }); return { glyphs, at }; };
+const line = (at: { s: string; x: number; w: number }[], conf = 90) => ({ base: 100, size: 10, words: at.map((a) => ({ ...a, y: 90, h: 12, conf })) });
+test('scrambled letters are decoded by voting, so one misread word does not matter', () => {
+  const words = 'the bank said the rate cut in the state had been sent to the board and the bank'.split(' ');
+  const { glyphs, at } = print(words);
+  assert.equal(ocr.isScrambled([...glyphs, ...glyphs, ...glyphs, ...glyphs, ...glyphs, ...glyphs]), true);
+  const seen = line(at.map((a, i) => (i === 1 ? { ...a, s: 'bonk' } : a))), runs = ocr.toRuns(glyphs), votes: ocr.Votes = new Map();
+  ocr.vote(runs, [seen], votes);
+  assert.equal(ocr.decode(runs, ocr.alphabet(votes), [seen]).map((i) => i.s.trim()).join(' '), words.join(' '));
+});
+test('a letter nobody can read is shown as □, never dropped', () => {
+  const { glyphs } = print(['2028']);
+  const runs = ocr.toRuns(glyphs), letters = new Map([['F|1', '2'], ['F|2', '0']]);
+  assert.equal(ocr.decode(runs, letters, [])[0].s.trim(), '202□');
+});
+test('a rare letter is settled from the word read at the same place', () => {
+  const { glyphs, at } = print(['Vaishnaw']);
+  const runs = ocr.toRuns(glyphs), letters = new Map([...'aishnw'].map((c, i) => [`F|${i + 2}`, c]));
+  ocr.settle(runs, [line([{ ...at[0], s: '“Vaishnaw' }])], letters);
+  assert.equal(letters.get('F|1'), 'V');
+});
+test('a whole line settles letters only when what is already known agrees', () => {
+  const { glyphs } = print(['JSW', 'India']);
+  const runs = ocr.toRuns(glyphs), votes: ocr.Votes = new Map([...'JSIndia'].filter((c, i, a) => a.indexOf(c) === i).map((c) => { const i = [...new Set('JSWIndia')].indexOf(c) + 1; return [`F|${i}`, new Map([[c, 3]])]; }));
+  ocr.voteRow(runs, 'QXZ Paris', 95, votes); assert.equal(votes.has('F|3'), false);
+  ocr.voteRow(runs, 'JSWIndia', 40, votes); assert.equal(ocr.alphabet(votes).get('F|3'), 'W');
+});
+test('joined words are split only into words the paper uses, and columns are kept apart', () => {
+  const w = (s: string, x: number, conf = 90) => ({ s, x, y: 0, w: s.length * 5, h: 10, conf });
+  const lines = [{ base: 10, size: 10, words: [w('company', 0), w('agreed', 50), w('company', 100), w('agreed', 150)] }, { base: 30, size: 10, words: [w('agreedtothecompany', 0, 70), w('Sitharaman', 110, 70)] }];
+  ocr.splitJoined([lines]);
+  assert.deepEqual(lines[1].words.map((x) => x.s), ['agreed to the company', 'Sitharaman']);
+  assert.equal(ocr.linesToItems([{ base: 10, size: 10, words: [w('left', 0), w('right', 200)] }]).length, 2);
+});
+test('percentages, years and ages never gain a rupee sign', async () => {
+  const w = (s: string) => ({ s, x: 20, y: 5, w: 40, h: 12, conf: 90 });
+  const lines = ['41.7%', '2028', '31-year-old', '₹500'].map((s) => ({ base: 15, size: 10, words: [w(s)] }));
+  const n = await ocr.restoreRupees(lines, { px: new Uint8Array(100 * 30).fill(255), W: 100, H: 30, channels: 1 }, 100, async () => ({ s: '0', conf: 99 }));
+  assert.equal(n, 0); assert.deepEqual(lines.map((l) => l.words[0].s), ['41.7%', '2028', '31-year-old', '₹500']);
+});

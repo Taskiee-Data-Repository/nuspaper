@@ -26,7 +26,7 @@ How to read a page:
 - Include every body block and subheading that belongs to the story. Leaving a column out is the worst mistake.
 - "photo": the number after P of the photo that belongs to the story, or 0. "captions": its caption and credit blocks.
 - "graphic": all blocks of a chart, data table or fact box that belongs to the story, including its title, labels and source. Do not put these in the body.
-- "continues_on": page number if it says it continues on another page, else 0. "continued_from": page number if the page carries on a story from an earlier page, else 0.
+- "continues_on": page number if it says it continues on another page, else 0. A small line such as "No More Hurry ▶▶ 7" at the foot of a story means it continues on page 7 under that name; put that line in the body. "continued_from": page number if the page carries on a story from an earlier page, else 0.
 What to include:
 - Every news report, analysis, editorial, interview and brief, however small, if it covers banking, RBI, finance, markets, the economy, government policy and regulation, companies and industry, trade, technology in business, world affairs that matter to India, or what consumers pay, earn and borrow. Do not limit the number of articles.
 - section: economy (RBI, banks, inflation, growth, budget, tax), business (companies, industry, MSMEs, infrastructure, startups, energy), markets (shares, bonds, funds, currency, commodities), international, government (policy, law, courts, regulators, politics that changes policy), technology, consumer (prices, travel, insurance, personal finance, jobs), other (sport, films, lifestyle, crime, ceremony).
