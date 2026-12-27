@@ -52,13 +52,15 @@ export function languageOf(text: string): string {
 }
 
 // ---------------------------------------------------------------- photos
-const NOT_A_PHOTO = /(logo|icon|avatar|sprite|placeholder|default[-_.]|blank|pixel|1x1|spacer|badge|banner-ad|\/ads?\/|doubleclick|google-?play|app-?store|whatsapp|facebook|twitter|qr-?code|\.svg|\.gif)(?![a-z]*\/article)/i;
+// Judged on whole words in the file name, so "silicon-valley.jpg" and "facebook-office.jpg" are kept.
+const NOT_A_PHOTO = /(^|[-_.\d])(logos?|icons?|favicon|avatar|sprite|placeholder|spacer|blank|1x1|transparent|(google-?play|app-?store|whatsapp|facebook|twitter|instagram|youtube|share)([-_](btn|button|icon|share|logo|white|black))?)([-_]?\d+x\d+)?\.[a-z]+$|^default([-_][\w-]*)?\.[a-z]+$|qr-?code|\.(svg|gif)$/i;
+const AD_PATH = /\/ads?\/|doubleclick/i;
 export function photoUrl(raw: string | null | undefined, base: string): string | null {
   if (!raw || /^data:/i.test(raw)) return null;
   try {
     const u = new URL(raw.trim().replace(/&amp;/g, '&'), base);
     if (u.protocol === 'http:') u.protocol = 'https:';
-    if (u.protocol !== 'https:' || NOT_A_PHOTO.test(u.pathname.replace(/\/article\/default\//, '/article/'))) return null;
+    if (u.protocol !== 'https:' || AD_PATH.test(u.pathname) || NOT_A_PHOTO.test(u.pathname.split('/').pop() ?? '')) return null;
     return u.toString();
   } catch { return null; }
 }
@@ -68,11 +70,31 @@ const samePhoto = (a: string, b: string) => { const k = (s: string) => s.split('
 const NOISE = /^(also read|read (also|more|:)|recommended|must read|related( stories| news)?:?$|advertisement|sponsored|share this|follow us|subscribe|sign up|log ?in|download (the|our)|click here|get (the )?latest|catch all|stay (up|tuned)|join (our|the|us)|disclaimer: (the )?views|first published|published (on|by|:)|last updated|updated:|copyright|©|more from|don.t miss|trending|watch:|topics?:|tags?:|\(?catch )/i;
 const clean = (s: string | null | undefined) => (s ?? '').replace(/[\u00a0\s]+/g, ' ').trim();
 const wordsIn = (blocks: Block[]) => blocks.reduce((n, b) => n + (b.t === 'img' ? '' : b.t === 'table' ? b.r.flat().join(' ') : b.x).split(/\s+/).filter(Boolean).length, 0);
+const biggest = (set: string | null | undefined) => set?.split(/,\s+/).map((p) => p.trim().split(/\s+/)).sort((a, b) => parseFloat(b[1] ?? '0') - parseFloat(a[1] ?? '0'))[0]?.[0];
+/** Finds the real photo behind an image tag. Many pages show a blank placeholder and keep the address in another attribute or a <source>. */
 const imgSource = (el: any): string | null => {
-  const set = el.getAttribute('data-srcset') ?? el.getAttribute('srcset');
-  const biggest = set?.split(/,\s+/).map((p: string) => p.trim().split(/\s+/)).sort((a: string[], b: string[]) => parseFloat(b[1] ?? '0') - parseFloat(a[1] ?? '0'))[0]?.[0];
-  return el.getAttribute('data-src') ?? el.getAttribute('data-original') ?? el.getAttribute('data-lazy-src') ?? biggest ?? el.getAttribute('src');
+  const sources = el.parentNode?.tagName?.toLowerCase() === 'picture' ? [...el.parentNode.querySelectorAll('source')] : [];
+  const named = ['data-src', 'data-original', 'data-lazy-src', 'data-lazy', 'data-image', 'data-url', 'data-hi-res-src'].map((n) => el.getAttribute(n));
+  const sets = [el.getAttribute('data-srcset'), el.getAttribute('srcset'), ...sources.flatMap((x: any) => [x.getAttribute('data-srcset'), x.getAttribute('srcset')])].map(biggest);
+  const usable = [...named, ...sets, el.getAttribute('src')].filter((x) => x && !/^data:/i.test(x));
+  return usable.find((x) => photoUrl(x, 'https://x.invalid/')) ?? usable[0] ?? null;
 };
+
+const CREDIT = /(?:^|\|)\s*(?:photo|image|picture|pic)s?\s*(?:credits?|courtesy|source|by)\s*[:|\-–]?\s*\S/i;
+/** A photo's credit line belongs with the photo, not in the middle of the article. */
+export function placeCredits(blocks: Block[]): { blocks: Block[]; credit: string | null } {
+  const out: Block[] = [];
+  let credit: string | null = null;
+  for (const b of blocks) {
+    if (b.t === 'p' && b.x.length < 300 && CREDIT.test(b.x)) {
+      const last = out.at(-1);
+      if (last?.t === 'img') { if (!last.c?.includes(b.x)) out[out.length - 1] = { ...last, c: [last.c, b.x].filter(Boolean).join(' ').slice(0, 300) }; continue; }
+      if (!credit && out.length <= 2) { credit = b.x; continue; }
+    }
+    out.push(b);
+  }
+  return { blocks: out, credit };
+}
 
 /** Turns article markup into simple blocks. Words and their order are untouched; only menus, ads and links to other stories go. */
 export function toBlocks(html: string, base: string): Block[] {
@@ -178,11 +200,15 @@ export function readPage(html: string, url: string, opts: { official?: boolean; 
     for (let i = 0; i < sentences.length; i += 3) paras.push({ t: 'p', x: clean(sentences.slice(i, i + 3).join(' ')) });
     blocks = paras;
   }
+  const placed = placeCredits(blocks);
+  blocks = placed.blocks;
   if (opts.headline) { const h = clean(opts.headline).toLowerCase(); blocks = blocks.filter((b) => !('x' in b) || b.x.toLowerCase() !== h); }
   const lead = blocks.findIndex((b) => b.t === 'img');
   const first = lead >= 0 ? (blocks[lead] as Extract<Block, { t: 'img' }>) : null;
   const hero = first && lead <= 2 ? first.s : image ?? first?.s ?? null;
-  const caption = (blocks.find((b) => b.t === 'img' && hero && samePhoto(b.s, hero)) as { c?: string } | undefined)?.c ?? null;
+  const caption = (blocks.find((b) => b.t === 'img' && hero && samePhoto(b.s, hero)) as { c?: string } | undefined)?.c ?? (hero ? placed.credit : null);
+  // With no photo found, the credit stays where the publisher put it.
+  if (!hero && placed.credit) blocks = [{ t: 'p', x: placed.credit }, ...blocks];
   // The main photo is shown at the top, so it is not repeated in the text.
   blocks = blocks.filter((b) => !(b.t === 'img' && hero && samePhoto(b.s, hero)));
   const words = wordsIn(blocks);

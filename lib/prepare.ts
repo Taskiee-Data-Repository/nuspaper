@@ -7,6 +7,7 @@ import { adminDb, must } from './supabase';
 
 type Row = { id: string; story_id: string; url: string; headline: string; body: string; raw_html: string; image_url: string | null; sources: { id: string; kind: string; full_text: boolean } };
 type Saved = { state: string; blocks: Block[]; image_url: string | null; image_caption: string | null; author: string | null; words: number; language: string; english_headline?: string | null; english_from?: string | null; english_url?: string | null };
+const PHOTO_READER = 2;
 const NONE: Saved = { state: 'summary', blocks: [], image_url: null, image_caption: null, author: null, words: 0, language: 'en' };
 const HEADERS = { 'User-Agent': `Mozilla/5.0 (compatible; ${AGENT}/1.0; personal reader)`, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-IN,en;q=0.9' };
 
@@ -117,6 +118,27 @@ async function savePages(rows: Row[], until: number): Promise<number> {
   return done;
 }
 
+/** Once after an update to the photo reader: finds photos missed in recent articles. The text used for Nuspaper's versions stays valid. */
+async function repairPhotos(until: number) {
+  const db = adminDb();
+  const { data: done } = await db.from('settings').select('value').eq('key', 'photo_reader').maybeSingle();
+  if (Number(done?.value ?? 0) >= PHOTO_READER) return;
+  const rows = must(await db.from('articles').select(`${SELECT},article_pages!inner(state,image_url,image_caption,blocks)`).eq('article_pages.state', 'full').is('article_pages.english_from', null).gte('published_at', new Date(Date.now() - 3 * 86400e3).toISOString()).order('published_at', { ascending: false }).limit(400)) as unknown as (Row & { article_pages: { image_url: string | null; blocks: Block[] } })[];
+  const touched = new Set<string>();
+  for (const r of rows) {
+    const old = r.article_pages;
+    if (old.image_url && !old.blocks.slice(0, 4).some((b) => b.t === 'p' && b.x.length < 300 && /photo credit|image credit/i.test(b.x))) continue;
+    if (Date.now() > until) { await settle([...touched]); return; }
+    try {
+      const p = await readArticle(r);
+      if (p.state === 'full' && p.language === 'en' && p.image_url) { await db.from('article_pages').update({ blocks: p.blocks, image_url: p.image_url, image_caption: p.image_caption }).eq('article_id', r.id); touched.add(r.story_id); }
+    } catch (e) { console.error('Photo repair skipped', r.url, (e as Error).message); }
+    if (!process.env.ALLOW_LOCAL_PAGES) await new Promise((ok) => setTimeout(ok, 400));
+  }
+  await settle([...touched]);
+  await db.from('settings').upsert({ key: 'photo_reader', value: PHOTO_READER });
+}
+
 /** Makes sure one story's articles have been read, for a story opened before the schedule reached it. */
 export async function readStoryNow(storyId: string) {
   const rows = must(await adminDb().from('articles').select(`${SELECT},article_pages(article_id)`).eq('story_id', storyId).is('article_pages', null)) as unknown as Row[];
@@ -200,6 +222,7 @@ export async function prepareNews(budgetMs: number, write = 5): Promise<Prepared
       await savePages(must(await db.from('articles').select(SELECT).in('id', retry.map((r) => r.article_id))) as unknown as Row[], until - 10000);
       for (const r of retry) await db.from('article_pages').update({ tries: r.tries + 1 }).eq('article_id', r.article_id);
     }
+    if (!result.left && Date.now() < until - 15000) await repairPhotos(until - 12000);
     if (!aiReady()) return result;
     try { if (Date.now() < until - 25000) await translateOfficial(until - 15000); } catch (e) { console.error('Translation stopped:', (e as Error).message); }
     if (!result.left && write > 0) {

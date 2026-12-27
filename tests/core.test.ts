@@ -183,3 +183,22 @@ test('a figure must carry the same unit as the source', () => {
   assert.equal(findProblem(f('Sales grew 12%.'), p('Growth (%)  2026\nSales  12')), null);
   assert.equal(findProblem(f('It cost ₹6,800 crore.'), p('It cost Rs 6,800 crore.')), null);
 });
+
+test('photos: placeholders are seen through and credit lines go with the photo', () => {
+  const body = [1, 2, 3, 4, 5].map((n) => `<p>${para(n)}</p>`).join('');
+  const lead = [
+    '<div><picture><source srcset="https://i.x.com/L_1200/iStock-1.jpg"><img src="https://i.x.com/1x1_spacer.png"></picture></div>',
+    '<div><img src="data:image/gif;base64,R0" data-lazy="https://i.x.com/L_1200/iStock-1.jpg"></div>',
+    '<div><img src="data:image/gif;base64,R0"><noscript><img src="https://i.x.com/L_1200/iStock-1.jpg"></noscript></div>',
+  ];
+  for (const l of lead) {
+    const p = readPage(article(`${l}<p>Photo Credit: iStock</p>${body}`), 'https://x.com/a');
+    assert.equal(p.image, 'https://i.x.com/L_1200/iStock-1.jpg', l);
+    assert.equal(p.caption, 'Photo Credit: iStock', l);
+    assert.ok(!/Photo Credit/.test(blockText(p.blocks)), l);
+    assert.ok(blockText(p.blocks).includes(para(5)));
+  }
+  assert.ok(blockText(readPage(article(`<p>Photo Credit: iStock</p>${body}`), 'https://x.com/a').blocks).startsWith('Photo Credit'));
+  for (const u of ['silicon-valley-office.jpg', 'facebook-headquarters.jpg', 'google-pixel-10.jpg', 'whatsapp-app-user.jpg', 'iStock-55.jpg']) assert.ok(photoUrl(`https://i.x.com/${u}`, 'https://x.com'), u);
+  for (const u of ['site-logo.png', 'default.jpg', '1x1_spacer.png', 'whatsapp.png', 'facebook-icon.png', 'a.svg', 'logo-120x60.png']) assert.equal(photoUrl(`https://i.x.com/${u}`, 'https://x.com'), null, u);
+});
