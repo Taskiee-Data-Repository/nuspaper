@@ -12,7 +12,7 @@ export const metadata = { title: 'AI allowance and settings' };
 export default async function Usage() {
   const db = await requireOwner();
   const since = new Date(Math.min(pacificDayStart().getTime(), Date.now() - 24 * 3600e3)).toISOString();
-  const [u, logR, srcR] = await Promise.all([usageToday(), db.from('ai_usage').select('at,provider,purpose,ok,counted,error').gte('at', since).order('at', { ascending: false }).limit(1000), db.from('sources').select('*').order('kind').order('publisher').order('section')]);
+  const [u, logR, srcR] = await Promise.all([usageToday(), db.from('ai_usage').select('at,provider,purpose,ok,counted,error').gte('at', since).order('at', { ascending: false }).limit(1000), db.from('sources').select('*').not('url', 'like', 'print:%').order('kind').order('publisher').order('section')]);
   const log = must(logR) as any[], sources = must(srcR) as any[];
   const today = (tier: string[]) => {
     const n = new Map<string, number>();

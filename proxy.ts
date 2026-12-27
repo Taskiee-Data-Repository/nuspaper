@@ -24,4 +24,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/((?!api/cron|_next/static|_next/image|icon|apple-icon|manifest|sw.js|.*\\.(?:png|svg|ico)$).*)'] };
+export const config = { matcher: ['/((?!api/cron|_next/static|_next/image|icon|apple-icon|manifest|sw.js|pdf/|.*\\.(?:png|svg|ico)$).*)'] };

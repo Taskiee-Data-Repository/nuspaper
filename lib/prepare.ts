@@ -218,7 +218,7 @@ export async function prepareNews(budgetMs: number, write = 5): Promise<Prepared
     if (!aiReady()) return result;
     try { if (Date.now() < until - 25000) await translateOfficial(until - 15000); } catch (e) { console.error('Translation stopped:', (e as Error).message); }
     if (!result.left && write > 0) {
-      const rows = must(await db.from('stories').select('id,publisher_count,has_official,image_url,words,last_changed,analyses(status,v:payload->v)').eq('state', 'complete').or('category.is.null,category.neq.none').gte('last_changed', new Date(Date.now() - 20 * 3600e3).toISOString()).order('last_changed', { ascending: false }).limit(120)) as any[];
+      const rows = must(await db.from('stories').select('id,publisher_count,has_official,image_url,words,last_changed,analyses(status,v:payload->v)').eq('state', 'complete').not('places', 'cs', '{Print}').or('category.is.null,category.neq.none').gte('last_changed', new Date(Date.now() - 20 * 3600e3).toISOString()).order('last_changed', { ascending: false }).limit(120)) as any[];
       const todo = rows.filter((r) => !r.analyses.some((a: any) => a.v === 2 || a.status === 'working')).sort((a, b) => score(b) - score(a)).slice(0, write);
       for (let n = 0; n < todo.length && Date.now() < until - 30000; n += 2) {
         const made = await Promise.all(todo.slice(n, n + 2).map((s, k) => explainStory(s.id, { background: true, tier: n + k === 0 && s.publisher_count > 1 ? 'deep' : 'light' })));

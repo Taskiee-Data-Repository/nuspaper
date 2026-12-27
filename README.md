@@ -6,6 +6,8 @@ A private newspaper for one reader. Every story is a complete English article wi
 - **Nuspaper's version** is a full story written by AI from that text alone, ready ahead of time for top stories and written automatically when you open any other. Code removes any sentence with a figure, date or name that is not in the source.
 - **Ask about this story** answers questions from the open article, and labels its own reasoning.
 
+- **Upload PDF** in a newspaper's section turns your own e-paper into complete articles. The text is read on your device, Gemini only says which numbered blocks belong together, and photos go into a private Supabase storage bucket.
+
 Built with Next.js, Supabase, Gemini and Groq (backup). It is meant for personal, non-commercial use.
 
 ## Set up
@@ -58,6 +60,8 @@ npm test
 | `lib/feed.ts` | Reads RSS and Atom feeds |
 | `lib/page.ts` | Reads the full article and photo from a publisher's page, and detects language |
 | `lib/prepare.ts` | Fetches full articles, translates important official releases, writes stories ahead |
+| `lib/print.ts`, `lib/print-read.ts` | Turn a newspaper PDF page into articles, word for word |
+| `lib/print-server.ts` | Page arranging, private photos and saved editions |
 | `lib/sort.ts` | Categories, places and story grouping, without AI |
 | `lib/check.ts` | Checks on figures, dates and names |
 | `lib/analysis.ts` | AI instructions and answers |

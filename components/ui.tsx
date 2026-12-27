@@ -24,7 +24,7 @@ export const BackLink = ({ href, label = 'Back' }: { href: string; label?: strin
 
 const isUpdated = (s: StoryCard) => s.article_count > 1 && Date.parse(s.last_changed) - Date.parse(s.first_seen) > 10 * 60000 && Date.now() - Date.parse(s.last_changed) < 24 * 3600e3;
 const Byline = ({ s }: { s: StoryCard }) => (
-  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}{s.article && !s.full && <span>Summary only</span>}</span>
+  <span className="meta"><b>{s.publisher}</b>{s.publisher_count > 1 && <span>and {plural(s.publisher_count - 1, 'other')}</span>}<span>{s.printPage ?? when(s.last_changed)}</span>{s.words > 0 && <span>{readTime(s.words)}</span>}{s.printPage && <span>{s.words.toLocaleString('en-IN')} words</span>}{s.article && !s.full && <span>Summary only</span>}</span>
 );
 
 /** hero: the lead of the page. tile: photo above the headline. row: headline with a small photo beside it. */

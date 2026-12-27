@@ -7,7 +7,7 @@ export type StoryCard = {
   id: string; headline: string; category: string | null; places: string[]; last_changed: string; first_seen: string; state: 'waiting' | 'complete' | 'headline' | 'hidden';
   article_count: number; publisher_count: number; has_official: boolean; excerpt: string; publisher: string; url: string; image_url: string | null; words: number; saved: boolean;
   /** Set when the card stands for one publisher's own report. */
-  article?: string; full?: boolean;
+  article?: string; full?: boolean; printPage?: string;
 };
 const CARD = 'id,headline,title,deck,state,lead_id,image_url,words,category,places,last_changed,first_seen,article_count,publisher_count,has_official,articles(id,headline,excerpt,url,published_at,sources(publisher,kind)),saved_stories(story_id)';
 
@@ -33,6 +33,8 @@ export async function listStories(db: SupabaseClient, f: Filter): Promise<StoryC
   // Only finished, English articles by default.
   if (f.state === 'any' || f.ids) q = q.neq('state', 'hidden');
   else q = q.eq('state', f.state ?? 'complete');
+  // Uploaded papers stay in their own section. Search and links still find them.
+  if (!f.ids) q = q.not('places', 'cs', '{Print}');
   if (f.place) q = q.contains('places', [f.place]);
   if (f.when === 'today') q = q.gte('last_changed', istDay(0).toISOString());
   if (f.when === 'yesterday') q = q.gte('last_changed', istDay(1).toISOString()).lt('last_changed', istDay(0).toISOString());
@@ -97,25 +99,26 @@ export async function briefPoints(db: SupabaseClient, stories: StoryCard[]): Pro
 }
 /** The newest photo in each category, for the Explore page. */
 export async function categoryPhotos(db: SupabaseClient): Promise<Record<string, string>> {
-  const rows = must(await db.from('stories').select('category,image_url').eq('state', 'complete').not('image_url', 'is', null).order('last_changed', { ascending: false }).limit(200)) as { category: string | null; image_url: string }[];
+  const rows = must(await db.from('stories').select('category,image_url').eq('state', 'complete').not('places', 'cs', '{Print}').not('image_url', 'is', null).order('last_changed', { ascending: false }).limit(200)) as { category: string | null; image_url: string }[];
   const out: Record<string, string> = {};
   for (const r of rows) if (r.category && !out[r.category]) out[r.category] = r.image_url;
   return out;
 }
 
 /** Everything collected from one newspaper, newest first, under that paper's own headline and photo. */
-export async function listPaper(db: SupabaseClient, publisher: string, f: { when?: string; category?: string; limit: number; offset: number }): Promise<StoryCard[]> {
-  let q = db.from('articles').select('id,headline,excerpt,url,image_url,published_at,sources!inner(publisher),article_pages(state,image_url,words,language,english_headline),stories!inner(id,category,places,first_seen,last_changed,state,article_count,publisher_count,has_official,saved_stories(story_id))')
-    .eq('sources.publisher', publisher).neq('stories.state', 'hidden').order('published_at', { ascending: false }).order('id').range(f.offset, f.offset + f.limit - 1);
+export async function listPaper(db: SupabaseClient, publisher: string, f: { print?: boolean; edition?: string; when?: string; category?: string; limit: number; offset: number }): Promise<StoryCard[]> {
+  let q = db.from('articles').select('id,headline,excerpt,url,image_url,published_at,publisher_section,sources!inner(publisher,url),article_pages(state,image_url,words,language,english_headline),stories!inner(id,category,places,first_seen,last_changed,state,article_count,publisher_count,has_official,saved_stories(story_id))')
+    .eq('sources.publisher', publisher).filter('sources.url', f.print ? 'like' : 'not.like', 'print:%').neq('stories.state', 'hidden').order('published_at', { ascending: false }).order('id').range(f.offset, f.offset + f.limit - 1);
   q = f.category ? q.eq('stories.category', f.category) : q.or('category.is.null,category.neq.none', { referencedTable: 'stories' });
   if (f.when === 'today') q = q.gte('published_at', istDay(0).toISOString());
   if (f.when === 'yesterday') q = q.gte('published_at', istDay(1).toISOString()).lt('published_at', istDay(0).toISOString());
   if (f.when === 'week') q = q.gte('published_at', istDay(6).toISOString());
+  if (f.edition) q = q.gte('published_at', `${f.edition}T00:00:00+05:30`).lte('published_at', `${f.edition}T23:59:59+05:30`);
   return (must(await q) as any[]).filter((a) => languageOf(a.headline) === 'en').map((a) => {
     const s = a.stories, page = a.article_pages, full = page?.state === 'full';
     return {
       ...s, headline: a.headline, excerpt: languageOf(a.excerpt) === 'en' ? a.excerpt : '', publisher, url: a.url, image_url: page?.image_url ?? a.image_url, words: full ? page.words : 0,
-      first_seen: a.published_at, last_changed: a.published_at, article_count: 1, publisher_count: 1, saved: Array.isArray(s.saved_stories) ? s.saved_stories.length > 0 : !!s.saved_stories, article: a.id, full,
+      first_seen: a.published_at, last_changed: a.published_at, article_count: 1, publisher_count: 1, saved: Array.isArray(s.saved_stories) ? s.saved_stories.length > 0 : !!s.saved_stories, article: a.id, full, printPage: f.print ? a.publisher_section : undefined,
     };
   });
 }

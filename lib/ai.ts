@@ -49,7 +49,7 @@ export async function usageToday() {
   };
 }
 
-type Request = { tier: Tier; purpose: string; system: string; prompt: (maxChars: number) => string; schema: object; maxTokens: number; background?: boolean };
+type Request = { tier: Tier; purpose: string; system: string; prompt: (maxChars: number) => string; schema: object; maxTokens: number; background?: boolean; noBackup?: boolean };
 type Reply = { json: unknown; tokensIn?: number; tokensOut?: number };
 
 async function post(url: string, headers: Record<string, string>, body: unknown, ms: number) {
@@ -122,7 +122,7 @@ export async function askAi<T>(r: Request, validate: (json: unknown) => T): Prom
   ];
   for (const o of options) {
     // Work done ahead of time leaves room for what you open and ask, and never uses the backup.
-    if (r.background && o.provider === 'groq') continue;
+    if ((r.background || r.noBackup) && o.provider === 'groq') continue;
     const name = o.provider === 'gemini' ? 'Gemini' : 'Groq';
     if (!o.key) { problems.push(`${name} has no key in Vercel`); continue; }
     if ((await used(o.provider, o.model)) >= (r.background ? Math.floor(o.cap * (r.tier === 'deep' ? 0.5 : 0.65)) : o.cap)) { problems.push(`${name}'s daily allowance is used up`); continue; }

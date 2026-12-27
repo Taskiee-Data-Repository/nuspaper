@@ -202,3 +202,30 @@ test('photos: placeholders are seen through and credit lines go with the photo',
   for (const u of ['silicon-valley-office.jpg', 'facebook-headquarters.jpg', 'google-pixel-10.jpg', 'whatsapp-app-user.jpg', 'iStock-55.jpg']) assert.ok(photoUrl(`https://i.x.com/${u}`, 'https://x.com'), u);
   for (const u of ['site-logo.png', 'default.jpg', '1x1_spacer.png', 'whatsapp.png', 'facebook-icon.png', 'a.svg', 'logo-120x60.png']) assert.equal(photoUrl(`https://i.x.com/${u}`, 'https://x.com'), null, u);
 });
+
+import { compose, describe as describePage, joinLines, joinPages, toPage, arrangeByLayout, type Item, type Part } from '../lib/print.ts';
+const column = (x: number, y: number, lines: string[], size = 9): Item[] => lines.map((s, i) => ({ s, x: x + (/^\s/.test(s) ? 9 : 0), y: y + i * size * 1.15, w: 130 - (/^\s/.test(s) ? 9 : 0), size }));
+const part = (o: Partial<Part>): Part => ({ headline: [], deck: [], byline: [], body: [], captions: [], photo: 0, graphic: [], section: 'economy', importance: 3, continues_on: 0, continued_from: 0, ...o });
+
+test('print: words split at line ends are rejoined, real hyphens stay', () => {
+  assert.equal(joinLines(['The house-', 'holds cut long-', 'term debt']), 'The households cut long-term debt');
+  assert.equal(joinLines(['a pre-', 'mium'], new Set(['premium'])), 'a premium');
+});
+test('print: columns are kept apart, joined in order, and continue across pages', () => {
+  const words = 'Lenders said the change would take effect soon and costs may rise for small firms'.split(' ');
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => `${words.slice(i % 6, (i % 6) + 6).join(' ')}`);
+  const one = toPage({ n: 1, w: 600, h: 800, photos: [], items: [{ s: 'Repo rate held at 5.25%', x: 30, y: 90, w: 270, size: 26, bold: true }, ...column(30, 110, ['Alpha begins the story here and', ...filler(8), 'and this column ends on the']), ...column(171, 110, ['next column in the same line.', ' New paragraph starts with this', ...filler(8), 'Continued on page 3'])] });
+  const h = one.blocks.find((b) => b.size > 20)!, cols = one.blocks.filter((b) => b.words > 20).sort((a, b) => a.x - b.x);
+  assert.equal(cols.length, 2);
+  const a = compose(one, { articles: [part({ headline: [h.id], body: [...cols.map((c) => c.id), 999, cols[0].id] })], not_news: [] }, new Set());
+  assert.equal(a.articles.length, 1);
+  assert.equal(a.articles[0].headline, 'Repo rate held at 5.25%');
+  const text = a.articles[0].blocks.map((b) => ('x' in b ? b.x : ''));
+  assert.ok(text[0].includes('this column ends on the next column in the same line.'), text[0]);
+  assert.ok(text[1].startsWith('New paragraph starts'));
+  assert.equal(a.articles[0].continuesOn, 3);
+  assert.ok(!text.join(' ').includes('Continued'));
+  assert.equal(joinPages([a.articles[0], { ...a.articles[0], page: 3, headline: 'Repo rate', continuedFrom: 1, continuesOn: 0, blocks: [{ t: 'p', x: 'The end of it.' }], words: 4 }]).length, 1);
+  assert.ok(describePage(one).length < 1200);
+  assert.equal(arrangeByLayout(one).articles.length, 1);
+});

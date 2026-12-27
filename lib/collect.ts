@@ -46,7 +46,7 @@ export async function collectNews(): Promise<CollectResult> {
   const result: CollectResult = { added: 0, updated: 0, stories: 0, feedsOk: 0, feedsFailed: [], sortedByAi: 0 };
   try {
     await addLaterFeeds();
-    const sources = must(await db.from('sources').select('*').eq('active', true)) as Source[];
+    const sources = must(await db.from('sources').select('*').eq('active', true).not('url', 'like', 'print:%')) as Source[];
     const terms = (must(await db.from('follows').select('terms')) as { terms: string[] }[]).flatMap((f) => f.terms).map((t) => t.toLowerCase()).filter((t) => t.length > 2);
     const oldest = started - 7 * 86400e3;
 
@@ -88,7 +88,7 @@ export async function collectNews(): Promise<CollectResult> {
     type Known = { storyId: string; headline: string; at: number; publisher: string };
     const recent: Known[] = [];
     for (let from = 0; from < 3000; from += 1000) {
-      const page = must(await db.from('articles').select('story_id,headline,published_at,sources(publisher)').gte('published_at', new Date(started - 9 * 86400e3).toISOString()).order('published_at', { ascending: false }).order('id').range(from, from + 999)) as any[];
+      const page = must(await db.from('articles').select('story_id,headline,published_at,sources!inner(publisher,url)').not('sources.url', 'like', 'print:%').gte('published_at', new Date(started - 9 * 86400e3).toISOString()).order('published_at', { ascending: false }).order('id').range(from, from + 999)) as any[];
       recent.push(...page.map((r) => ({ storyId: r.story_id, headline: r.headline, at: Date.parse(r.published_at), publisher: r.sources.publisher })));
       if (page.length < 1000) break;
     }
