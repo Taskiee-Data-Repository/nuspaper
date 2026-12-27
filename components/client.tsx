@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import { addNote, ask, askStory, collectNow, saveProgress, type Result } from '@/app/actions';
 import { indianVoice, keepSpeed, savedSpeed, SpeedRow } from './listen';
 import { PAPERS } from '@/lib/papers';
+import { PadButton } from './pad';
 import { Photo } from './photo';
 import { SearchButton } from './shell';
 import type { Sentence } from '@/lib/check';
@@ -43,6 +44,7 @@ export function Nav() {
         ))}
         <div className="side">
           <SearchButton wide />
+          <PadButton wide />
           <h2>Newspapers</h2>
           {PAPERS.map((p) => <Link key={p.slug} href={`/?paper=${p.slug}`} aria-current={paper === p.slug ? 'page' : undefined}>{p.name}</Link>)}
           <Link href="/settings" className="side-end" aria-current={path === '/settings' || path === '/usage' ? 'page' : undefined}><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5" /></svg>Settings</Link>

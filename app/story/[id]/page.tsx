@@ -1,3 +1,4 @@
+import { PadButton } from '@/components/pad';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NoteTool, OurVersion, ReadTracker, StoryAsk, StoryTabs, type Tab } from '@/components/client';
@@ -62,7 +63,7 @@ export default async function Story({ params, searchParams }: Props) {
   return (
     <main className="page reading">
       <ReadTracker id={id} />
-      <header className="story-top"><BackButton fallback="/" /><div><Listen id={id} headline={shown.headline} /><SaveButton id={id} saved={saved} /><MoreMenu id={id} headline={shown.headline} publisher={shown.publisher} url={isPrint(shown) ? null : shown.url} topics={keyWords(shown.headline).names.slice(0, 4)} /></div></header>
+      <header className="story-top"><BackButton fallback="/" /><div><PadButton /><Listen id={id} headline={shown.headline} /><SaveButton id={id} saved={saved} /><MoreMenu id={id} headline={shown.headline} publisher={shown.publisher} url={isPrint(shown) ? null : shown.url} topics={keyWords(shown.headline).names.slice(0, 4)} /></div></header>
       {image && <Photo src={image} alt={shown.caption ?? ''} credit={credit} eager className="cover" />}
       <div className="heading">
         {cat && <Link className="section-name" href={`/?category=${cat.slug}`}>{cat.name}</Link>}

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { addNote } from '@/app/actions';
+import { openPad } from './pad';
 
 const squash = (s: string) => s.replace(/\s+/g, '');
 /** Finds a saved quote again in the open article, ignoring how the lines are broken. */
@@ -47,7 +48,7 @@ export function Highlights({ storyId, quotes }: { storyId: string; quotes: strin
       const el = s?.anchorNode instanceof Element ? s.anchorNode : s?.anchorNode?.parentElement;
       if (text.length < 4 || !el?.closest('.article') || !s?.rangeCount) { setPill(null); return; }
       const r = s.getRangeAt(0).getBoundingClientRect();
-      setBusy(''); setPill({ quote: text.slice(0, 2000), x: Math.min(innerWidth - 130, Math.max(130, r.left + r.width / 2)), y: r.top < 70 ? r.bottom + 12 : r.top - 58 });
+      setBusy(''); setPill({ quote: text.slice(0, 2000), x: Math.min(innerWidth - 185, Math.max(185, r.left + r.width / 2)), y: r.top < 70 ? r.bottom + 12 : r.top - 58 });
     }, 180); };
     const hide = () => setPill(null);
     document.addEventListener('selectionchange', look); addEventListener('scroll', hide, { passive: true });
@@ -62,6 +63,7 @@ export function Highlights({ storyId, quotes }: { storyId: string; quotes: strin
     <div className="mark-pill" style={{ '--x': `${pill.x}px`, '--y': `${pill.y}px` } as React.CSSProperties} onPointerDown={(e) => e.preventDefault()}>
       <button onClick={save} disabled={busy === 'Saving…'}>{busy || 'Highlight'}</button>
       <button onClick={() => { document.querySelector<HTMLTextAreaElement>('form.panel textarea')?.focus(); setPill(null); }}>Add a note</button>
+      <button onClick={() => { openPad({ quote: pill.quote }); getSelection()?.removeAllRanges(); setPill(null); }}>To notepad</button>
     </div>
   );
 }

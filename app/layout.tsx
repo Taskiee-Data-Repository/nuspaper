@@ -5,6 +5,7 @@ import '@fontsource-variable/source-serif-4';
 import './globals.css';
 import { Trail } from '@/components/back';
 import { PlayerBar } from '@/components/listen';
+import { Pad } from '@/components/pad';
 import { Shell } from '@/components/shell';
 import { Nav } from '@/components/client';
 
@@ -17,7 +18,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-IN" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: EARLY }} /></head>
-      <body><div className="shell"><Suspense fallback={null}><Trail /><Nav /></Suspense>{children}<PlayerBar /><Shell /></div></body>
+      <body><div className="shell"><Suspense fallback={null}><Trail /><Nav /></Suspense>{children}<PlayerBar /><Shell /><Pad /></div></body>
     </html>
   );
 }

@@ -6,11 +6,12 @@ import { quickFind } from '@/app/actions';
 import { rememberList, storyId } from './reader';
 import { toggleListen } from './listen';
 import { autoDownload } from './offline';
+import { openPad } from './pad';
 import { UploadSheet } from './upload';
 
 const PLACES: [string, string][] = [['Front page', '/'], ['Today', '/?when=today'], ['Yesterday', '/?when=yesterday'], ['Economic Times', '/?paper=economic-times'], ['Mint', '/?paper=mint'], ['Financial Express', '/?paper=financial-express'], ['Explore', '/explore'], ['Intelligence', '/ask'], ['Daily briefing', '/briefing'], ['Library', '/library'], ['Settings', '/settings'], ['Usage and feeds', '/usage'],
   ['Economy', '/?category=economy'], ['Markets', '/?category=markets'], ['Business', '/?category=business'], ['Industry', '/?category=industry'], ['Technology', '/?category=technology'], ['Global', '/?category=global'], ['Public affairs', '/?category=public'], ['Careers', '/?category=careers'], ['Energy', '/?category=energy'], ['Startups', '/?category=startups']];
-export const KEYS: [string, string][] = [['/ or Ctrl K', 'Search'], ['J and K', 'Next and previous story'], ['Enter', 'Open the marked story'], ['U', 'Back to the list'], ['B', 'Bookmark'], ['L', 'Listen or stop'], ['V', 'Switch between the two versions'], ['?', 'Show these shortcuts']];
+export const KEYS: [string, string][] = [['/ or Ctrl K', 'Search'], ['J and K', 'Next and previous story'], ['Enter', 'Open the marked story'], ['U', 'Back to the list'], ['B', 'Bookmark'], ['L', 'Listen or stop'], ['N', 'Open or close the notepad'], ['V', 'Switch between the two versions'], ['?', 'Show these shortcuts']];
 
 export const openSearch = () => dispatchEvent(new Event('nuspaper-search'));
 export function SearchButton({ wide }: { wide?: boolean }) {
@@ -122,6 +123,7 @@ export function Shell() {
     else if (k === 'u' && id) document.querySelector<HTMLElement>('.back')?.click();
     else if (k === 'b') (id ? document.querySelector<HTMLElement>('.story-top [aria-label*="ookmark"]') : cards()[mark.current]?.querySelector<HTMLElement>('.icon-btn'))?.click();
     else if (k === 'l' && id) toggleListen(id, document.querySelector('h1')?.textContent ?? '');
+    else if (k === 'n') openPad({ toggle: true });
     else if (k === 'v' && id) document.querySelector<HTMLElement>('[role=tab][aria-selected=false]')?.click();
     else return;
     if (k !== '?') e.preventDefault();

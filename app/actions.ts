@@ -9,6 +9,7 @@ import { listCollections } from '@/lib/collections';
 import { listStories, searchStories, storyReports } from '@/lib/data';
 import { when } from '@/lib/format';
 import { paperBySlug } from '@/lib/papers';
+import { readPad, removePad, writePad, type PadPage } from '@/lib/pad';
 import { getPrefs, savePrefs } from '@/lib/prefs';
 import { listEditions } from '@/lib/print-server';
 import { adminDb, must, requireOwner, userDb } from '@/lib/supabase';
@@ -19,10 +20,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const id = (v: unknown) => { const s = String(v ?? ''); if (!UUID.test(s)) throw new Error('That item could not be found'); return s; };
 const words = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
-export async function signIn(_: unknown, form: FormData): Promise<{ message: string }> {
+export async function signIn(_: unknown, form: FormData): Promise<{ message: string; email?: string }> {
   const db = await userDb();
   const { error } = await db.auth.signInWithPassword({ email: words(form.get('email'), 200), password: String(form.get('password') ?? '') });
-  if (error) return { message: /invalid/i.test(error.message) ? 'That email or password is not right.' : /JSON|fetch failed/i.test(error.message) ? 'Supabase could not be reached. Check NEXT_PUBLIC_SUPABASE_URL in Vercel, then redeploy.' : error.message };
+  if (error) return { email: words(form.get('email'), 200), message: /invalid/i.test(error.message) ? 'That email or password is not right.' : /JSON|fetch failed/i.test(error.message) ? 'Supabase could not be reached. Check NEXT_PUBLIC_SUPABASE_URL in Vercel, then redeploy.' : error.message };
   redirect('/');
 }
 export async function signOut() {
@@ -193,3 +194,11 @@ export async function saveLimits(form: FormData) {
   must(await adminDb().from('settings').upsert({ key: 'limits', value: { deep: n('deep', 10000), light: n('light', 100000), groq: n('groq', 100000) } }));
   revalidatePath('/', 'layout');
 }
+
+// ---------------------------------------------------------------- notepad. Nothing here is ever sent to an AI.
+export async function padPages(): Promise<PadPage[]> { await requireOwner(); return readPad(); }
+export async function padSave(page: PadPage, base: string): Promise<{ ok: true; page: PadPage; split: boolean } | { ok: false; message: string }> {
+  await requireOwner();
+  try { return { ok: true, ...(await writePad(page, String(base ?? ''))) }; } catch (e) { return { ok: false, message: (e as Error).message }; }
+}
+export async function padDelete(page: string): Promise<void> { await requireOwner(); await removePad(id(page)); }

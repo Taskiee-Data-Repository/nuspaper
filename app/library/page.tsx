@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { deleteCollection, deleteNote } from '@/app/actions';
 import { PlayAll } from '@/components/listen';
+import { PadOpen } from '@/components/pad';
 import { Photo } from '@/components/photo';
 import { SaveButton } from '@/components/save';
 import { Page } from '@/components/ui';
@@ -28,6 +29,7 @@ export default async function Library({ searchParams }: { searchParams: Promise<
     <Page title="Library">
       <div className="stack wide">
         {going.length > 0 && <section><h2 className="section-title">Continue reading</h2>{going.map((r) => <Link key={r.story_id} className="row" href={`/story/${r.story_id}`}><span className="grow" style={{ gap: 8 }}><strong>{r.stories?.headline}</strong><span className="meta"><span className="bar thin"><i style={{ width: `${r.progress}%` }} /></span>{r.progress}% read</span></span></Link>)}</section>}
+        <section className="with-tools"><div><h2 className="section-title">Notepad</h2><p className="quiet">Pages for your own writing. You can link stories to them.</p></div><PadOpen /></section>
         <section><h2 className="section-title">Collections</h2>
           {collections.length ? <div className="tiles">{collections.map((x) => <Link key={x.id} className="book" href={chosen?.id === x.id ? '/library' : `/library?c=${x.id}`} aria-current={chosen?.id === x.id ? 'true' : undefined}>{x.name}<small>{plural(x.stories, 'story', 'stories')}</small></Link>)}</div>
             : <p className="quiet">You have no collections yet. Tap the bookmark on any story and name your first one.</p>}
